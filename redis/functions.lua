@@ -29,6 +29,12 @@ local CACHE_FAMILIES = {
   body = 'cache:body:{appContextId}',
 }
 
+-- Families of what derives from the SLS of each service.
+local APP_SIGNALING_FAMILIES = {
+  contexts = 'app:contexts:{serviceContextId}',
+  files = 'app:files:{serviceContextId}',
+}
+
 -- Family of the remote devices of API version 2.0.
 local REMOTE_DEVICE = 'remote-device:{handle}'
 
@@ -42,6 +48,9 @@ local ERROR_PREFIX = 'TV30SCHEMA'
 -- ipairs): a fixed list and a numeric loop.
 local WRITE_FUNCTIONS = {
   'tv30_announced_services',
+  'tv30_app_contexts',
+  'tv30_app_files',
+  'tv30_app_signaling_clear',
   'tv30_avatar_write',
   'tv30_bind_register',
   'tv30_bind_remove',
@@ -1185,6 +1194,63 @@ end
 OP.tv30_origins_clear = function(args)
   ensureArgs(args, 0, 'tv30_origins_clear')
   return redis.call('DEL', family('origins:associated').key)
+end
+
+-- What derives from the SLS of each service: written by aop-cc.
+
+-- Rewrites the whole hash of the service with the pairs after the
+-- serviceContextId; without pairs, only deletes it. Returns its length.
+local function rewriteServiceHash(familyName, usage, args)
+  if #args < 1 or #args % 2 ~= 1 then
+    fail('usage: ' .. usage .. ' (got ' .. #args .. ' argument(s))')
+  end
+  local fam = family(familyName)
+  local parts = { serviceContextId = args[1] }
+  local key = validKey(fam, parts)
+  local h = {}
+  local pairsList = {}
+  for i = 2, #args, 2 do
+    if h[args[i]] ~= nil then
+      fail(key .. ' field ' .. sample(args[i]) .. ': repeated')
+    end
+    h[args[i]] = args[i + 1]
+    pairsList[#pairsList + 1] = args[i]
+    pairsList[#pairsList + 1] = args[i + 1]
+  end
+  ensure(key, hashReasons(fam, parts, h, nil))
+  ensureType(fam, key)
+  redis.call('DEL', key)
+  if #pairsList > 0 then
+    inBatches('HSET', key, pairsList)
+  end
+  return redis.call('HLEN', key)
+end
+
+OP.tv30_app_contexts = function(args)
+  local usage = 'tv30_app_contexts <serviceContextId> [<appId> <appContextId> ...]'
+  return rewriteServiceHash(APP_SIGNALING_FAMILIES.contexts, usage, args)
+end
+
+OP.tv30_app_files = function(args)
+  local usage = 'tv30_app_files <serviceContextId> [<appContextId> <JSON list of files> ...]'
+  return rewriteServiceHash(APP_SIGNALING_FAMILIES.files, usage, args)
+end
+
+OP.tv30_app_signaling_clear = function(args)
+  ensureArgs(args, 0, 'tv30_app_signaling_clear')
+  local removed = 0
+  for _, name in ipairs({ APP_SIGNALING_FAMILIES.contexts, APP_SIGNALING_FAMILIES.files }) do
+    local prefix = string.gsub(family(name).key, '{serviceContextId}', '')
+    local cursor = '0'
+    repeat
+      local r = redis.call('SCAN', cursor, 'MATCH', escapeGlob(prefix) .. '*', 'COUNT', 500)
+      cursor = r[1]
+      for _, key in ipairs(r[2]) do
+        removed = removed + redis.call('DEL', key)
+      end
+    until cursor == '0'
+  end
+  return removed
 end
 
 -- Services announced in the LLS.

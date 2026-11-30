@@ -57,6 +57,10 @@ const CACHE_BODY = '<html></html>';
 const META = { contentType: 'text/html', lastModified: 1763000000000, size: Buffer.byteLength(CACHE_BODY) };
 const LARGE = String(1e9);
 const APP = { serviceContextId: 'urn:tv30:service:users-test', appId: 'urn:tv30:app:1', origin: 'http://ctx-0123456789abcdef.apps.localhost:8081' };
+// What derives from the SLS of a service: an application of the BALD and a
+// file of its context in the S-TSID.
+const SCID = 'urn:tv30:service:users-test';
+const APP_FILE = { location: 'index.html', contentType: 'text/html', transferLength: 120 };
 const RD_HANDLE = '2b7f6c1e-4d3a-4f8b-9c2d-1e0f3a4b5c6d';
 // A registration of API version 2.0: tv30_remote_device_write fields.
 const RD2 = {
@@ -142,6 +146,16 @@ const SLOTS = {
     'remote-device:{handle}': [
         { label: '{handle}', rule: f => f.parts.handle, call: v => ['tv30_remote_device_write', [v, ...flatten(RD2)]], excerpt: '{handle} of the key:' },
         ...perFieldSlots(fieldName => v => ['tv30_remote_device_write', [RD_HANDLE, ...flatten({ ...RD2, [fieldName]: v })]]),
+    ],
+    'app:contexts:{serviceContextId}': [
+        { label: '{serviceContextId}', rule: f => f.parts.serviceContextId, call: v => ['tv30_app_contexts', [v, 'urn:tv30:app:1', CTX]], excerpt: '{serviceContextId} of the key:' },
+        { label: 'nome de campo', rule: f => f.otherFields.name, call: v => ['tv30_app_contexts', [SCID, v, CTX]], excerpt: 'field name:' },
+        { label: 'valor', rule: f => f.otherFields.value, call: v => ['tv30_app_contexts', [SCID, 'urn:tv30:app:1', v]], excerpt: 'field "' },
+    ],
+    'app:files:{serviceContextId}': [
+        { label: '{serviceContextId}', rule: f => f.parts.serviceContextId, call: v => ['tv30_app_files', [v, CTX, JSON.stringify([APP_FILE])]], excerpt: '{serviceContextId} of the key:' },
+        { label: 'nome de campo', rule: f => f.otherFields.name, call: v => ['tv30_app_files', [SCID, v, JSON.stringify([APP_FILE])]], excerpt: 'field name:' },
+        { label: 'valor', rule: f => f.otherFields.value, call: v => ['tv30_app_files', [SCID, CTX, v]], excerpt: 'field "' },
     ],
     'v100.0:remote-device:{handle}': [
         { label: '{handle}', rule: f => f.parts.handle, call: v => ['tv30_v100_remote_device_write', [v, ...flatten(RD)]], excerpt: '{handle} of the key:' },
@@ -621,6 +635,34 @@ test('registro existente: campo novo conferido, o resto ja gravado nao trava (a 
     assert.deepEqual(await audit(), [[`user:${P1}`, 'user:{id}', 'field parentalControl: must be "true" or "false" (got "False")']]);
     // A new client checks everything; an existing one only what is written.
     await expectRefusal('cliente novo incompleto', 'tv30_client_write', ['c1', 'accessToken', 'a'], ['field class: required, absent']);
+});
+
+test('derivado da SLS: regrava o hash do servico inteiro, sem pares apaga, limpa so as proprias familias', async () => {
+    const contexts = `app:contexts:${SCID}`;
+    const files = `app:files:${SCID}`;
+    const other = 'app:contexts:urn:tv30:service:outro';
+    assert.equal(await fcall('tv30_app_contexts', SCID, 'urn:tv30:app:1', CTX, 'urn:tv30:app:2', 'urn:tv30:ctx:b'), 2);
+    assert.equal(await fcall('tv30_app_contexts', SCID, 'urn:tv30:app:1', CTX), 1);
+    assert.deepEqual(await r('HGETALL', contexts), ['urn:tv30:app:1', CTX]);
+    assert.equal(await fcall('tv30_app_files', SCID, CTX, JSON.stringify([APP_FILE])), 1);
+    assert.equal(await r('HGET', files, CTX), JSON.stringify([APP_FILE]));
+    assert.deepEqual(await audit(), []);
+    await expectRefusal('par incompleto', 'tv30_app_contexts', [SCID, 'urn:tv30:app:1'], ['usage:']);
+    await expectRefusal('campo repetido', 'tv30_app_files', [SCID, CTX, '[]', CTX, '[]'], ['repeated']);
+
+    assert.equal(await fcall('tv30_app_contexts', SCID), 0);
+    assert.equal(await r('EXISTS', contexts), 0);
+
+    await fcall('tv30_app_contexts', SCID, 'urn:tv30:app:1', CTX);
+    await fcall('tv30_app_contexts', 'urn:tv30:service:outro', 'urn:tv30:app:1', CTX);
+    await fcall('tv30_client_authorize', 'c1', ...flatten(CLIENT));
+    assert.equal(await fcall('tv30_app_signaling_clear'), 3);
+    assert.equal(await r('EXISTS', contexts), 0);
+    assert.equal(await r('EXISTS', files), 0);
+    assert.equal(await r('EXISTS', other), 0);
+    assert.equal(await r('EXISTS', 'client:c1'), 1, 'a limpeza nao toca outras familias');
+    assert.equal(await fcall('tv30_app_signaling_clear'), 0);
+    assert.deepEqual(await audit(), []);
 });
 
 test('dispositivos remotos da 2.0: regrava inteiro, remove e limpa so a propria familia', async () => {
@@ -1194,7 +1236,13 @@ function violations(rule, asJson = false) {
             out.push(['"texto"', 'JSON list', 'string JSON']);
             out.push(['', 'JSON list', 'empty']);
             for (const [v, m, d] of violations(resolve(rule.items), true)) {
-                const first = resolve(rule.items).type === 'integer' ? 0 : 'ok';
+                const items = resolve(rule.items);
+                let first = 'ok';
+                if (items.type === 'integer') {
+                    first = 0;
+                } else if (items.type === 'json') {
+                    first = validJson(items);
+                }
                 out.push([JSON.stringify([first, v]), ['item 1: ', ...[].concat(m)], `item: ${d}`]);
             }
             break;
@@ -1268,12 +1316,19 @@ function acceptances(rule) {
                 return [JSON.stringify(ANNOUNCED_RECORD), JSON.stringify({ ...ANNOUNCED_RECORD, mainAvOverTheAir: false, groupingType: 'mandatoryGrouping' })];
             }
             return ['HS256', 'HS512', 'RS256', 'RS512'].map(alg => JSON.stringify({ ...validJson(rule), alg }));
-        case 'jsonList': return ['[]', '["light"]', '["light","wind"]', '[""]'];
+        case 'jsonList':
+            if (resolve(rule.items).type === 'json') {
+                return ['[]', JSON.stringify([APP_FILE]), JSON.stringify([APP_FILE, { ...APP_FILE, location: 'js/app.js', transferLength: 0 }])];
+            }
+            return ['[]', '["light"]', '["light","wind"]', '[""]'];
         default: throw new Error(`tipo de regra sem gerador de aceitacoes neste teste: ${rule.type}`);
     }
 }
 
 function validJson(rule) {
+    if (rule.fields.transferLength) {
+        return { ...APP_FILE };
+    }
     if (rule.fields.contentType) {
         return { ...META };
     }

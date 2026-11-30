@@ -5,11 +5,11 @@
     "Redis, the functions and this schema belong to the testbed, not to ABNT NBR 25608;",
     "the 'source' field of each rule says where it came from (section of the standard, schemas.json of the broker or code)."
   ],
-  "version": "17",
+  "version": "18",
   "library": "tv30",
   "errorPrefix": "TV30SCHEMA",
 
-  "auditedPrefixes": ["avatar:", "cache:", "session:", "users:", "user:", "clients:", "client:", "origins:", "bind-context:", "services:", "remote-device:", "v100.0:"],
+  "auditedPrefixes": ["app:", "avatar:", "cache:", "session:", "users:", "user:", "clients:", "client:", "origins:", "bind-context:", "services:", "remote-device:", "v100.0:"],
 
   "definitions": {
     "avatarName": {
@@ -149,6 +149,48 @@
       },
       "otherFields": false,
       "functions": ["tv30_current_app"]
+    },
+    {
+      "family": "app:contexts:{serviceContextId}",
+      "key": "app:contexts:{serviceContextId}",
+      "type": "hash",
+      "owner": "aop-transport-layer-metadata-sls (in the process of aop-cc)",
+      "description": "The Application Context ID of each application of the BALD of the service, by appId, rewritten whole at each new version of the BALD and deleted with it; cleared on the boot of aop-cc. tv3ws reads it for the current service (C.6.4.7).",
+      "parts": {
+        "serviceContextId": { "ref": "serviceId" }
+      },
+      "otherFields": {
+        "name": { "type": "text", "min": 1, "max": 256, "source": "BALD @appId (ABNT NBR 25608, 10.1.2, Table 10)" },
+        "value": { "ref": "appContextId" }
+      },
+      "functions": ["tv30_app_contexts", "tv30_app_signaling_clear"]
+    },
+    {
+      "family": "app:files:{serviceContextId}",
+      "key": "app:files:{serviceContextId}",
+      "type": "hash",
+      "owner": "aop-transport-layer-metadata-sls (in the process of aop-cc)",
+      "description": "The files of each Application Context ID in the S-TSID of the service: those whose appContextIdList, of the flow and of the file together, has the context. Rewritten whole at each new version of the S-TSID and deleted with it; cleared on the boot of aop-cc. tv3ws reads it for the current service (C.6.4.7).",
+      "parts": {
+        "serviceContextId": { "ref": "serviceId" }
+      },
+      "otherFields": {
+        "name": { "ref": "appContextId" },
+        "value": {
+          "type": "jsonList",
+          "source": "the files of the context in the S-TSID",
+          "items": {
+            "type": "json",
+            "fields": {
+              "location": { "type": "text", "min": 1, "max": 1024, "required": true, "source": "Content-Location of the file in the FDT-Instance (ATSC A/331, A.3.3.2): relative, under the origin of the Application Context ID" },
+              "contentType": { "type": "text", "min": 1, "required": true, "source": "Content-Type of the file in the FDT-Instance (ATSC A/331, A.3.3.2)" },
+              "transferLength": { "type": "integer", "min": 0, "required": true, "source": "Transfer-Length of the file in the FDT-Instance (ATSC A/331, A.3.3.2)" }
+            },
+            "otherFields": false
+          }
+        }
+      },
+      "functions": ["tv30_app_files", "tv30_app_signaling_clear"]
     },
     {
       "family": "app:doc-nodes:{serviceContextId}",
@@ -458,6 +500,9 @@
     { "name": "tv30_origin_register", "arguments": "<origin> <service id>", "effect": "HSET origins:associated", "returns": "1", "callers": ["aop-cc (aop-application-lifecycle-manager: launch of an application)"] },
     { "name": "tv30_origin_remove", "arguments": "<origin>", "effect": "HDEL origins:associated", "returns": "1 if removed, 0 if absent", "callers": ["aop-cc (aop-application-lifecycle-manager: end or change of application)"] },
     { "name": "tv30_origins_clear", "arguments": "(none)", "effect": "DEL origins:associated", "returns": "1 if present, 0 otherwise", "callers": ["aop-cc (aop-application-lifecycle-manager: boot)"] },
+    { "name": "tv30_app_contexts", "arguments": "<serviceContextId> [<appId> <appContextId> ...] (none = no BALD)", "effect": "rewrites the whole hash app:contexts:{serviceContextId} (DEL + HSET); without pairs, only the DEL", "returns": "number of applications in the hash", "callers": ["aop-cc (aop-transport-layer-metadata-sls: BALD of the service)"] },
+    { "name": "tv30_app_files", "arguments": "<serviceContextId> [<appContextId> <JSON list of files> ...] (none = no S-TSID)", "effect": "rewrites the whole hash app:files:{serviceContextId} (DEL + HSET); without pairs, only the DEL", "returns": "number of contexts in the hash", "callers": ["aop-cc (aop-transport-layer-metadata-sls: S-TSID of the service)"] },
+    { "name": "tv30_app_signaling_clear", "arguments": "(none)", "effect": "DEL of every app:contexts:* and app:files:*", "returns": "number of keys removed", "callers": ["aop-cc (boot)"] },
     { "name": "tv30_announced_services", "arguments": "[<service id> <JSON record> ...] (none = empty catalog)", "effect": "rewrites the whole hash services:announced (DEL + HSET), whatever the type it had; without arguments, only the DEL", "returns": "number of services in the hash", "callers": ["AoP (aop-application-catalog: scan marker)"] },
     { "name": "tv30_bind_register", "arguments": "<service id> <JSON entry>", "effect": "RPUSH bind-context:{serviceId}", "returns": "length of the list", "callers": ["edge (C.6.8.2)"] },
     { "name": "tv30_bind_remove", "arguments": "<service id> <exact JSON entry>", "effect": "LREM bind-context:{serviceId} 0", "returns": "number of entries removed", "callers": ["edge (C.6.8.4)"] },
