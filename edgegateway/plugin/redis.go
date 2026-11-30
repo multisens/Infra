@@ -348,6 +348,7 @@ func (rc *redisClient) scanKeys(match string) ([]string, error) {
 //   - session:current-service (HASH): serviceName and serviceId of the
 //     current service;
 //   - services:announced (HASH): the services of the Application Catalog;
+//   - platform:capabilities (HASH): the platform attributes, by aop-cc;
 //   - bind-context:{serviceId} (LIST): {alg,key,registeredAt}.
 const (
 	keyBlocked        = "clients:blocked"
@@ -356,6 +357,7 @@ const (
 	keyCurrentService = "session:current-service-id"
 	keyCurrentSvcHash = "session:current-service"
 	keyAnnounced      = "services:announced"
+	keyCapabilities   = "platform:capabilities"
 	keyBindPrefix     = "bind-context:"
 )
 
@@ -377,6 +379,8 @@ type store interface {
 	// BindServices returns the serviceIds that have a bind-context key.
 	BindServices() ([]string, error)
 	CurrentService() (map[string]string, error)
+	// PlatformCapabilities returns platform:capabilities (7.7).
+	PlatformCapabilities() (map[string]string, error)
 }
 
 type redisStore struct{ c *redisClient }
@@ -463,4 +467,8 @@ func (s *redisStore) BindServices() ([]string, error) {
 
 func (s *redisStore) CurrentService() (map[string]string, error) {
 	return s.c.hgetall(keyCurrentSvcHash)
+}
+
+func (s *redisStore) PlatformCapabilities() (map[string]string, error) {
+	return s.c.hgetall(keyCapabilities)
 }

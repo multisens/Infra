@@ -10,7 +10,8 @@ import (
 
 // The /manifest of the discovery for non-local clients (ABNT NBR 25608,
 // C.3.4), the target of the LOCATION of the SSDP announcement: an empty 200
-// with the headers of the TV 3.0 WebServices.
+// with the headers of the TV 3.0 WebServices. The Device-* headers come from
+// platform:capabilities, written by aop-cc (7.7).
 
 // manifestConfig is what the /manifest announces besides the host of the
 // request.
@@ -21,23 +22,26 @@ type manifestConfig struct {
 	// EDGE_HTTPS_PORT).
 	HTTPPort  int
 	HTTPSPort int
-	// Platform attributes "manufacturer brand name", "model" and "friendly
-	// name" (7.7).
-	BrandName    string
-	Model        string
-	FriendlyName string
 }
 
 const (
 	// C.3.4: the port of Server-BaseURL is fixed.
 	standardHTTPPort     = 44642
 	defaultHTTPSPort     = 44643
-	defaultBrandName     = "GenericBrand"
-	defaultModel         = "GenericModel"
-	defaultFriendlyName  = "TV 3.0 Receiver"
 	manifestPairingNames = "qrcode,kex"
 	maxTCPPort           = 65535
 )
+
+// The Device-* header of each attribute of platform:capabilities (Table 2
+// and Table 3 of 7.7).
+var deviceHeaders = []struct {
+	header    string
+	attribute string
+}{
+	{header: "Device-BrandName", attribute: "manufacturer"},
+	{header: "Device-Model", attribute: "model"},
+	{header: "Device-FriendlyName", attribute: "friendlyName"},
+}
 
 // Headers of the response (C.3.4), exposed to scripts of another origin.
 var manifestHeaders = []string{
@@ -70,12 +74,9 @@ func loadManifestConfig(getenv func(string) string) (manifestConfig, error) {
 			"esquema e porta)", rawHost)
 	}
 	return manifestConfig{
-		Host:         host,
-		HTTPPort:     httpPort,
-		HTTPSPort:    httpsPort,
-		BrandName:    valueOr(getenv("BRAND_NAME"), defaultBrandName),
-		Model:        valueOr(getenv("MODEL"), defaultModel),
-		FriendlyName: valueOr(getenv("FRIENDLY_NAME"), defaultFriendlyName),
+		Host:      host,
+		HTTPPort:  httpPort,
+		HTTPSPort: httpsPort,
 	}, nil
 }
 
@@ -97,7 +98,8 @@ func manifestWarnings(mc manifestConfig) []string {
 
 // manifest answers GET /manifest. The host is SSDP_ADVERTISE_HOST, when set,
 // or the host of the request; Server-PairingMethods names the two methods
-// required of every receiver (C.4.3.1).
+// required of every receiver (C.4.3.1). Without an attribute of a Device-*
+// header in platform:capabilities, error 200.
 func (h *authHandler) manifest(r *http.Request, _ map[string]string) edgeReply {
 	mc := h.cfg.Manifest
 	host := mc.Host
@@ -107,16 +109,24 @@ func (h *authHandler) manifest(r *http.Request, _ map[string]string) edgeReply {
 	if host == "" {
 		return edgeReply{Code: 101, Detail: "pedido sem Host"}
 	}
+	attributes, err := h.store.PlatformCapabilities()
+	if err != nil {
+		return redisDown(err)
+	}
 	// The names as C.3.4 writes them, not in the canonical form of
 	// http.Header.Set.
 	header := http.Header{
 		"Server-BaseURL":                {host + ":" + strconv.Itoa(mc.HTTPPort)},
 		"Server-SecureBaseURL":          {host + ":" + strconv.Itoa(mc.HTTPSPort)},
 		"Server-PairingMethods":         {manifestPairingNames},
-		"Device-BrandName":              {mc.BrandName},
-		"Device-Model":                  {mc.Model},
-		"Device-FriendlyName":           {mc.FriendlyName},
 		"Access-Control-Expose-Headers": {strings.Join(manifestHeaders, ", ")},
+	}
+	for _, device := range deviceHeaders {
+		value := attributes[device.attribute]
+		if value == "" {
+			return edgeReply{Code: 200, Detail: "platform:capabilities sem " + device.attribute}
+		}
+		header[device.header] = []string{value}
 	}
 	return edgeReply{Header: header}
 }

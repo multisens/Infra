@@ -1,13 +1,22 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
+// The attributes of the Device-* headers, as aop-cc writes them.
+var deviceAttributes = map[string]string{"manufacturer": "Marca", "model": "M1", "friendlyName": "Sala"}
+
 func manifestHandler(t *testing.T, env map[string]string) *authHandler {
+	return manifestHandlerWith(t, env, deviceAttributes, nil)
+}
+
+func manifestHandlerWith(t *testing.T, env map[string]string, attributes map[string]string,
+	storeErr error) *authHandler {
 	t.Helper()
 	cfg := testConfig(t, modeEnforce)
 	manifest, err := loadManifestConfig(func(k string) string { return env[k] })
@@ -23,7 +32,10 @@ func manifestHandler(t *testing.T, env map[string]string) *authHandler {
 	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("/manifest reached the backend")
 	})
-	return newHandler(cfg, baseStore(), backend)
+	store := baseStore()
+	store.capabilities = attributes
+	store.err = storeErr
+	return newHandler(cfg, store, backend)
 }
 
 func getManifest(h *authHandler, host string) *httptest.ResponseRecorder {
@@ -45,7 +57,7 @@ func exact(header http.Header, name string) string {
 }
 
 func TestManifestAnnouncesTheHostOfTheRequest(t *testing.T) {
-	h := manifestHandler(t, map[string]string{"BRAND_NAME": "Marca", "MODEL": "M1", "FRIENDLY_NAME": "Sala"})
+	h := manifestHandler(t, map[string]string{})
 	recorder := getManifest(h, "192.168.0.23:44642")
 	header := recorder.Header()
 	want := map[string]string{
@@ -78,12 +90,28 @@ func TestManifestWithOverrideHostPortsAndIPv6(t *testing.T) {
 	if exact(header, "Server-BaseURL") != "tv.local:44642" || exact(header, "Server-SecureBaseURL") != "tv.local:44743" {
 		t.Errorf("override: %q %q", exact(header, "Server-BaseURL"), exact(header, "Server-SecureBaseURL"))
 	}
-	if exact(header, "Device-BrandName") != defaultBrandName || exact(header, "Device-FriendlyName") != defaultFriendlyName {
-		t.Errorf("defaults: %q %q", exact(header, "Device-BrandName"), exact(header, "Device-FriendlyName"))
-	}
 	h6 := manifestHandler(t, map[string]string{})
 	if got := exact(getManifest(h6, "[fe80::5]:44642").Header(), "Server-BaseURL"); got != "[fe80::5]:44642" {
 		t.Errorf("IPv6: %q", got)
+	}
+}
+
+func TestManifestWithoutAnAttributeOrRedisIsError200(t *testing.T) {
+	for name := range deviceAttributes {
+		attributes := map[string]string{}
+		for k, v := range deviceAttributes {
+			if k != name {
+				attributes[k] = v
+			}
+		}
+		recorder := getManifest(manifestHandlerWith(t, map[string]string{}, attributes, nil), "192.168.0.23:44642")
+		if !strings.Contains(recorder.Body.String(), `"error":200`) || recorder.Header().Get("Device-Model") != "" {
+			t.Errorf("without %s: %d %q", name, recorder.Code, recorder.Body.String())
+		}
+	}
+	down := manifestHandlerWith(t, map[string]string{}, deviceAttributes, errors.New("conexao recusada"))
+	if recorder := getManifest(down, "192.168.0.23:44642"); !strings.Contains(recorder.Body.String(), `"error":200`) {
+		t.Errorf("Redis down: %d %q", recorder.Code, recorder.Body.String())
 	}
 }
 

@@ -115,6 +115,8 @@ type fakeStore struct {
 	keys map[string][]string
 	// session:current-service
 	svcHash map[string]string
+	// platform:capabilities
+	capabilities map[string]string
 	// bind-context:{serviceId} of another type (WRONGTYPE).
 	wrongType map[string]bool
 	err       error
@@ -217,6 +219,18 @@ func (f *fakeStore) BindServices() ([]string, error) {
 	sort.Strings(out)
 	return out, nil
 }
+func (f *fakeStore) PlatformCapabilities() (map[string]string, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := map[string]string{}
+	for k, v := range f.capabilities {
+		out[k] = v
+	}
+	return out, nil
+}
+
 func (f *fakeStore) CurrentService() (map[string]string, error) {
 	f.calls++
 	if f.err != nil {

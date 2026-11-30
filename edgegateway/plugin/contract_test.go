@@ -146,7 +146,14 @@ func TestContractFunctions(t *testing.T) {
 	if v := h.evaluate(withHeaders(httptest.NewRequest("GET", "/tv3/"+sid+"/users/u1", nil), cred)); v.Code != 108 {
 		t.Fatalf("servico do catalogo segue para o bind-token: %d %q", v.Code, v.Detail)
 	}
-	t.Logf("contrato: entrada da borda aceita, %d entradas invalidas recusadas, API C.6.8 completa sobre as funcoes, 304 sobre services:announced", 5)
+	// The Device-* headers of /manifest from platform:capabilities written by
+	// its function, as aop-cc writes it.
+	must("tv30_platform_capabilities", "friendlyName", "Sala", "manufacturer", "Marca", "model", "M1")
+	if attributes, err := s.PlatformCapabilities(); err != nil || attributes["manufacturer"] != "Marca" ||
+		attributes["model"] != "M1" || attributes["friendlyName"] != "Sala" {
+		t.Fatalf("platform:capabilities: %v %v", attributes, err)
+	}
+	t.Logf("contrato: entrada da borda aceita, %d entradas invalidas recusadas, API C.6.8 completa sobre as funcoes, 304 sobre services:announced, platform:capabilities lida", 5)
 }
 
 // A valid record of services:announced for the service gsid.
