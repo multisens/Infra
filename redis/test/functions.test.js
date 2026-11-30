@@ -57,6 +57,17 @@ const CACHE_BODY = '<html></html>';
 const META = { contentType: 'text/html', lastModified: 1763000000000, size: Buffer.byteLength(CACHE_BODY) };
 const LARGE = String(1e9);
 const APP = { serviceContextId: 'urn:tv30:service:users-test', appId: 'urn:tv30:app:1', origin: 'http://ctx-0123456789abcdef.apps.localhost:8081' };
+// The platform capabilities as aop-cc writes them: every field of the family.
+const SIZE = { width: 1920, height: 1080 };
+const CAPS = {
+    manufacturer: 'GenericBrand', model: 'GenericModel', friendlyName: 'TV 3.0 Receiver',
+    operatingSystem: 'Linux', operatingSystemVersion: '6.1', versionPRP: '1.0', versionTV30AoP: '0.1',
+    receiverUUID: 'c3167a18-5dc5-4a6e-9b1d-3f2a7c5e8d10', physicalScreenSize: JSON.stringify({ width: 1210, height: 680 }),
+    screenGraphicSize: JSON.stringify(SIZE), screenSize: JSON.stringify({ width: 3840, height: 2160 }), videoRefreshRate: '60',
+    inputDevices: '["keyboard","pointer"]', receiverProfile: 'setTopBox4K@60fps', availableNonVolatileMemory: '112',
+    hasInternetConnectivity: 'true', hasNetworkConnectivity: 'true', interfaceNetworkConnectivity: 'true',
+    interfaceInternetConnectivity: 'false', interfaceType: 'wired',
+};
 // What derives from the SLS of a service: an application of the BALD and a
 // file of its context in the S-TSID.
 const SCID = 'urn:tv30:service:users-test';
@@ -146,6 +157,9 @@ const SLOTS = {
     'remote-device:{handle}': [
         { label: '{handle}', rule: f => f.parts.handle, call: v => ['tv30_remote_device_write', [v, ...flatten(RD2)]], excerpt: '{handle} of the key:' },
         ...perFieldSlots(fieldName => v => ['tv30_remote_device_write', [RD_HANDLE, ...flatten({ ...RD2, [fieldName]: v })]]),
+    ],
+    'platform:capabilities': [
+        ...perFieldSlots(fieldName => v => ['tv30_platform_capabilities', flatten({ ...CAPS, [fieldName]: v })]),
     ],
     'app:contexts:{serviceContextId}': [
         { label: '{serviceContextId}', rule: f => f.parts.serviceContextId, call: v => ['tv30_app_contexts', [v, 'urn:tv30:app:1', CTX]], excerpt: '{serviceContextId} of the key:' },
@@ -264,6 +278,7 @@ for (const fam of SCHEMA.families.filter(f => f.functions.length > 0)) {
                 'session:current-app': [APP, h => ['tv30_current_app', flatten(h)]],
                 'user:{id}': [PROFILE, h => ['tv30_profile_write', profileArgs(P1, [], h)]],
                 'client:{id}': [CLIENT, h => ['tv30_client_write', ['c1', ...flatten(h)]]],
+                'platform:capabilities': [CAPS, h => ['tv30_platform_capabilities', flatten(h)]],
                 'remote-device:{handle}': [RD2, h => ['tv30_remote_device_write', [RD_HANDLE, ...flatten(h)]]],
                 'v100.0:remote-device:{handle}': [RD, h => ['tv30_v100_remote_device_write', [RD_HANDLE, ...flatten(h)]]],
             }[fam.family];
@@ -635,6 +650,16 @@ test('registro existente: campo novo conferido, o resto ja gravado nao trava (a 
     assert.deepEqual(await audit(), [[`user:${P1}`, 'user:{id}', 'field parentalControl: must be "true" or "false" (got "False")']]);
     // A new client checks everything; an existing one only what is written.
     await expectRefusal('cliente novo incompleto', 'tv30_client_write', ['c1', 'accessToken', 'a'], ['field class: required, absent']);
+});
+
+test('capacidades da plataforma: regrava inteiro; so os obrigatorios bastam', async () => {
+    const minimal = { manufacturer: 'M', model: 'X', friendlyName: 'Sala' };
+    assert.equal(await fcall('tv30_platform_capabilities', ...flatten(CAPS)), 1);
+    assert.equal(await fcall('tv30_platform_capabilities', ...flatten(minimal)), 1);
+    const h = await r('HGETALL', 'platform:capabilities');
+    assert.deepEqual(Object.fromEntries(Array.from({ length: h.length / 2 }, (_, i) => [h[2 * i], h[2 * i + 1]])), minimal);
+    assert.deepEqual(await audit(), []);
+    await expectRefusal('sem argumentos', 'tv30_platform_capabilities', [], ['usage:']);
 });
 
 test('derivado da SLS: regrava o hash do servico inteiro, sem pares apaga, limpa so as proprias familias', async () => {
@@ -1312,6 +1337,9 @@ function acceptances(rule) {
             if (rule.fields.contentType) {
                 return [JSON.stringify(META), JSON.stringify({ ...META, lastModified: 0 })];
             }
+            if (rule.fields.width) {
+                return [JSON.stringify(SIZE), JSON.stringify({ width: 1, height: 1 })];
+            }
             if (rule.fields.bam) {
                 return [JSON.stringify(ANNOUNCED_RECORD), JSON.stringify({ ...ANNOUNCED_RECORD, mainAvOverTheAir: false, groupingType: 'mandatoryGrouping' })];
             }
@@ -1320,12 +1348,18 @@ function acceptances(rule) {
             if (resolve(rule.items).type === 'json') {
                 return ['[]', JSON.stringify([APP_FILE]), JSON.stringify([APP_FILE, { ...APP_FILE, location: 'js/app.js', transferLength: 0 }])];
             }
+            if (resolve(rule.items).min >= 1) {
+                return ['[]', '["light"]', '["light","wind"]'];
+            }
             return ['[]', '["light"]', '["light","wind"]', '[""]'];
         default: throw new Error(`tipo de regra sem gerador de aceitacoes neste teste: ${rule.type}`);
     }
 }
 
 function validJson(rule) {
+    if (rule.fields.width) {
+        return { ...SIZE };
+    }
     if (rule.fields.transferLength) {
         return { ...APP_FILE };
     }

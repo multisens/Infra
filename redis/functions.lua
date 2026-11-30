@@ -67,6 +67,7 @@ local WRITE_FUNCTIONS = {
   'tv30_origin_register',
   'tv30_origin_remove',
   'tv30_origins_clear',
+  'tv30_platform_capabilities',
   'tv30_profile_last_access',
   'tv30_profile_remove',
   'tv30_profile_write',
@@ -1194,6 +1195,20 @@ end
 OP.tv30_origins_clear = function(args)
   ensureArgs(args, 0, 'tv30_origins_clear')
   return redis.call('DEL', family('origins:associated').key)
+end
+
+-- Platform capabilities and attributes: written by aop-cc.
+
+-- Rewrites the whole hash.
+OP.tv30_platform_capabilities = function(args)
+  local usage = 'tv30_platform_capabilities <field> <value> [...]'
+  local fam = family('platform:capabilities')
+  local record = fieldPairs(args, 1, usage)
+  ensure(fam.key, hashReasons(fam, {}, record, nil))
+  ensureType(fam, fam.key)
+  redis.call('DEL', fam.key)
+  inBatches('HSET', fam.key, flatten(record))
+  return 1
 end
 
 -- What derives from the SLS of each service: written by aop-cc.

@@ -5,11 +5,11 @@
     "Redis, the functions and this schema belong to the testbed, not to ABNT NBR 25608;",
     "the 'source' field of each rule says where it came from (section of the standard, schemas.json of the broker or code)."
   ],
-  "version": "18",
+  "version": "19",
   "library": "tv30",
   "errorPrefix": "TV30SCHEMA",
 
-  "auditedPrefixes": ["app:", "avatar:", "cache:", "session:", "users:", "user:", "clients:", "client:", "origins:", "bind-context:", "services:", "remote-device:", "v100.0:"],
+  "auditedPrefixes": ["app:", "avatar:", "cache:", "session:", "users:", "user:", "clients:", "client:", "origins:", "platform:", "bind-context:", "services:", "remote-device:", "v100.0:"],
 
   "definitions": {
     "avatarName": {
@@ -149,6 +149,37 @@
       },
       "otherFields": false,
       "functions": ["tv30_current_app"]
+    },
+    {
+      "family": "platform:capabilities",
+      "key": "platform:capabilities",
+      "type": "hash",
+      "owner": "aop-platform-capabilities (in the process of aop-cc)",
+      "description": "The platform capabilities and attributes (ABNT NBR 25608, 7.7): the named rows of Table 2, from the configuration of aop-cc; from Table 3, the available non-volatile memory of the current DTV service context, from the quota and the use of the Application Context Cache, the network, from the configuration, and the friendly name. A row without a configured value is absent. Rewritten whole by aop-cc on boot and at each change of the memory.",
+      "fields": {
+        "manufacturer": { "type": "text", "min": 1, "required": true, "source": "Table 2: manufacturer brand name (BRAND_NAME of aop-cc)" },
+        "model": { "type": "text", "min": 1, "required": true, "source": "Table 2: model name (MODEL of aop-cc)" },
+        "operatingSystem": { "type": "text", "min": 1, "source": "Table 2: operating system name" },
+        "operatingSystemVersion": { "type": "text", "min": 1, "source": "Table 2: operating system version" },
+        "versionPRP": { "type": "text", "min": 1, "source": "Table 2: Proprietary Receiver Platform version" },
+        "receiverUUID": { "type": "uuid", "source": "Table 2: Receiver's Universally Unique IDentifier, IETF RFC 9562" },
+        "versionTV30AoP": { "type": "text", "min": 1, "source": "Table 2: TV 3.0 Application-oriented Platform version" },
+        "physicalScreenSize": { "type": "json", "source": "Table 2: physical screen size, of receivers with a built-in display", "fields": { "width": { "type": "integer", "min": 1, "required": true, "source": "width in millimeters" }, "height": { "type": "integer", "min": 1, "required": true, "source": "height in millimeters" } }, "otherFields": false },
+        "screenGraphicSize": { "type": "json", "source": "Table 2: screen graphic size, the resolution of the graphics layer", "fields": { "width": { "type": "integer", "min": 1, "required": true, "source": "width in pixels" }, "height": { "type": "integer", "min": 1, "required": true, "source": "height in pixels" } }, "otherFields": false },
+        "screenSize": { "type": "json", "source": "Table 2: screen size, the maximum output resolution", "fields": { "width": { "type": "integer", "min": 1, "required": true, "source": "width in pixels" }, "height": { "type": "integer", "min": 1, "required": true, "source": "height in pixels" } }, "otherFields": false },
+        "videoRefreshRate": { "type": "integer", "min": 1, "source": "Table 2: video refresh rate, in Hz" },
+        "inputDevices": { "type": "jsonList", "items": { "type": "text", "min": 1 }, "source": "Table 2: input devices natively supported" },
+        "receiverProfile": { "type": "enum", "values": ["builtInDisplay4K@60fps", "builtInDisplay4K@120fps", "builtInDisplay8K@60fps", "gateway4K@60fps", "gateway4K@120fps", "gateway8K@60fps", "setTopBox4K@60fps", "setTopBox4K@120fps", "setTopBox8K@60fps"], "source": "Table 2: receiver profile (ABNT NBR 25609)" },
+        "availableNonVolatileMemory": { "type": "integer", "min": 0, "source": "Table 3: available non-volatile memory of the current DTV service context, in MB (10^6 bytes): the smaller of what is left of the quota by service context and of the total of the Application Context Cache (ABNT NBR 25608, 10.3.3); absent without a current service" },
+        "hasInternetConnectivity": { "type": "boolean", "source": "Table 3: Internet connectivity existence" },
+        "hasNetworkConnectivity": { "type": "boolean", "source": "Table 3: network connectivity existence" },
+        "interfaceNetworkConnectivity": { "type": "boolean", "source": "Table 3: network interface connectivity" },
+        "interfaceInternetConnectivity": { "type": "boolean", "source": "Table 3: network interface Internet connectivity" },
+        "interfaceType": { "type": "enum", "values": ["wired", "wireless"], "source": "Table 3: network interface type" },
+        "friendlyName": { "type": "text", "min": 1, "required": true, "source": "Table 3: friendly name (FRIENDLY_NAME of aop-cc)" }
+      },
+      "otherFields": false,
+      "functions": ["tv30_platform_capabilities"]
     },
     {
       "family": "app:contexts:{serviceContextId}",
@@ -500,6 +531,7 @@
     { "name": "tv30_origin_register", "arguments": "<origin> <service id>", "effect": "HSET origins:associated", "returns": "1", "callers": ["aop-cc (aop-application-lifecycle-manager: launch of an application)"] },
     { "name": "tv30_origin_remove", "arguments": "<origin>", "effect": "HDEL origins:associated", "returns": "1 if removed, 0 if absent", "callers": ["aop-cc (aop-application-lifecycle-manager: end or change of application)"] },
     { "name": "tv30_origins_clear", "arguments": "(none)", "effect": "DEL origins:associated", "returns": "1 if present, 0 otherwise", "callers": ["aop-cc (aop-application-lifecycle-manager: boot)"] },
+    { "name": "tv30_platform_capabilities", "arguments": "<field> <value> [...] (the whole record)", "effect": "rewrites the whole hash platform:capabilities (DEL + HSET)", "returns": "1", "callers": ["aop-cc (aop-platform-capabilities: boot and memory)"] },
     { "name": "tv30_app_contexts", "arguments": "<serviceContextId> [<appId> <appContextId> ...] (none = no BALD)", "effect": "rewrites the whole hash app:contexts:{serviceContextId} (DEL + HSET); without pairs, only the DEL", "returns": "number of applications in the hash", "callers": ["aop-cc (aop-transport-layer-metadata-sls: BALD of the service)"] },
     { "name": "tv30_app_files", "arguments": "<serviceContextId> [<appContextId> <JSON list of files> ...] (none = no S-TSID)", "effect": "rewrites the whole hash app:files:{serviceContextId} (DEL + HSET); without pairs, only the DEL", "returns": "number of contexts in the hash", "callers": ["aop-cc (aop-transport-layer-metadata-sls: S-TSID of the service)"] },
     { "name": "tv30_app_signaling_clear", "arguments": "(none)", "effect": "DEL of every app:contexts:* and app:files:*", "returns": "number of keys removed", "callers": ["aop-cc (boot)"] },
