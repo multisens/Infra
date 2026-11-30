@@ -339,9 +339,7 @@ function tv30Modules(root) {
     return {
         tv3ws: {
             root: path.join(root, 'tv3ws'), sources: 'src', adapter: 'src/redis-functions.ts', redisClient: 'src/redis-client.ts',
-            directOutOfScope: {
-                'src/modules/remotedevice-manager/manager.ts': 'remote-devices:*, remote-device:* (mirror of the remote devices)',
-            },
+            directOutOfScope: {},
         },
         'aop-shell': {
             root: path.join(root, 'aop-shell'), sources: 'src', adapter: 'src/redis-functions.js', redisClient: 'src/redis-client.js',

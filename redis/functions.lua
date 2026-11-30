@@ -29,6 +29,9 @@ local CACHE_FAMILIES = {
   body = 'cache:body:{appContextId}',
 }
 
+-- Family of the remote devices of API version 2.0.
+local REMOTE_DEVICE = 'remote-device:{handle}'
+
 -- Family of the remote devices of API version 100.0.
 local V100_REMOTE_DEVICE = 'v100.0:remote-device:{handle}'
 
@@ -58,6 +61,9 @@ local WRITE_FUNCTIONS = {
   'tv30_profile_last_access',
   'tv30_profile_remove',
   'tv30_profile_write',
+  'tv30_remote_device_remove',
+  'tv30_remote_device_write',
+  'tv30_remote_devices_clear',
   'tv30_session_service',
   'tv30_session_user',
   'tv30_v100_remote_device_remove',
@@ -1227,6 +1233,47 @@ OP.tv30_bind_remove = function(args)
     return 0
   end
   return redis.call('LREM', key, 0, args[2])
+end
+
+-- Remote devices of API version 2.0: projection written by tv3ws.
+
+-- Rewrites the whole record of the handle.
+OP.tv30_remote_device_write = function(args)
+  local usage = 'tv30_remote_device_write <handle> <field> <value> [...]'
+  if #args < 3 then
+    fail('usage: ' .. usage)
+  end
+  local fam = family(REMOTE_DEVICE)
+  local parts = { handle = args[1] }
+  local key = validKey(fam, parts)
+  local record = fieldPairs(args, 2, usage)
+  ensure(key, hashReasons(fam, parts, record, nil))
+  ensureType(fam, key)
+  redis.call('DEL', key)
+  inBatches('HSET', key, flatten(record))
+  return 1
+end
+
+OP.tv30_remote_device_remove = function(args)
+  ensureArgs(args, 1, 'tv30_remote_device_remove <handle>')
+  ensureNotEmpty(args[1], 'handle')
+  local key = keyOf(family(REMOTE_DEVICE), { handle = args[1] })
+  return redis.call('DEL', key)
+end
+
+OP.tv30_remote_devices_clear = function(args)
+  ensureArgs(args, 0, 'tv30_remote_devices_clear')
+  local prefix = string.gsub(family(REMOTE_DEVICE).key, '{handle}', '')
+  local removed = 0
+  local cursor = '0'
+  repeat
+    local r = redis.call('SCAN', cursor, 'MATCH', escapeGlob(prefix) .. '*', 'COUNT', 500)
+    cursor = r[1]
+    for _, key in ipairs(r[2]) do
+      removed = removed + redis.call('DEL', key)
+    end
+  until cursor == '0'
+  return removed
 end
 
 -- Remote devices of API version 100.0: projection written by tv3ws.

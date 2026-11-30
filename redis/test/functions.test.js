@@ -58,6 +58,10 @@ const META = { contentType: 'text/html', lastModified: 1763000000000, size: Buff
 const LARGE = String(1e9);
 const APP = { serviceContextId: 'urn:tv30:service:users-test', appId: 'urn:tv30:app:1', origin: 'http://ctx-0123456789abcdef.apps.localhost:8081' };
 const RD_HANDLE = '2b7f6c1e-4d3a-4f8b-9c2d-1e0f3a4b5c6d';
+// A registration of API version 2.0: tv30_remote_device_write fields.
+const RD2 = {
+    deviceClass: 'sensory-effect', supportedTypes: '["light","wind"]', url: 'ws://localhost:40001', registeredBy: 'dispositivo-1',
+};
 const RD = {
     deviceId: '7c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f', deviceClass: 'sensory-effect', supportedTypes: '["light","wind"]',
     state: 'connected', paired: 'false', disconnectedAt: '1760000000000', registeredBy: 'dispositivo-1',
@@ -134,6 +138,10 @@ const SLOTS = {
     'services:announced': [
         { label: 'nome de campo', rule: f => f.otherFields.name, call: v => ['tv30_announced_services', [v, JSON.stringify(ANNOUNCED_RECORD)]], excerpt: 'field name:' },
         { label: 'registro', rule: f => f.otherFields.value, call: v => ['tv30_announced_services', ['urn:tv30:service:a', v]], excerpt: 'field "' },
+    ],
+    'remote-device:{handle}': [
+        { label: '{handle}', rule: f => f.parts.handle, call: v => ['tv30_remote_device_write', [v, ...flatten(RD2)]], excerpt: '{handle} of the key:' },
+        ...perFieldSlots(fieldName => v => ['tv30_remote_device_write', [RD_HANDLE, ...flatten({ ...RD2, [fieldName]: v })]]),
     ],
     'v100.0:remote-device:{handle}': [
         { label: '{handle}', rule: f => f.parts.handle, call: v => ['tv30_v100_remote_device_write', [v, ...flatten(RD)]], excerpt: '{handle} of the key:' },
@@ -242,6 +250,7 @@ for (const fam of SCHEMA.families.filter(f => f.functions.length > 0)) {
                 'session:current-app': [APP, h => ['tv30_current_app', flatten(h)]],
                 'user:{id}': [PROFILE, h => ['tv30_profile_write', profileArgs(P1, [], h)]],
                 'client:{id}': [CLIENT, h => ['tv30_client_write', ['c1', ...flatten(h)]]],
+                'remote-device:{handle}': [RD2, h => ['tv30_remote_device_write', [RD_HANDLE, ...flatten(h)]]],
                 'v100.0:remote-device:{handle}': [RD, h => ['tv30_v100_remote_device_write', [RD_HANDLE, ...flatten(h)]]],
             }[fam.family];
             for (const [fieldName, r0] of Object.entries(fam.fields)) {
@@ -614,6 +623,34 @@ test('registro existente: campo novo conferido, o resto ja gravado nao trava (a 
     await expectRefusal('cliente novo incompleto', 'tv30_client_write', ['c1', 'accessToken', 'a'], ['field class: required, absent']);
 });
 
+test('dispositivos remotos da 2.0: regrava inteiro, remove e limpa so a propria familia', async () => {
+    const key = `remote-device:${RD_HANDLE}`;
+    const other = 'remote-device:3c8a7d2f-5e4b-4a9c-8d1e-2f3a4b5c6d7e';
+    await fcall('tv30_remote_device_write', RD_HANDLE, ...flatten(RD2));
+    await fcall('tv30_remote_device_write', RD_HANDLE, ...flatten({ ...RD2, deviceClass: 'outra', supportedTypes: '[]' }));
+    const h = await r('HGETALL', key);
+    assert.deepEqual(Object.fromEntries(Array.from({ length: h.length / 2 }, (_, i) => [h[2 * i], h[2 * i + 1]])),
+        { ...RD2, deviceClass: 'outra', supportedTypes: '[]' });
+    assert.deepEqual(await audit(), []);
+    // The write takes the whole record: a missing field is refused.
+    const { url, ...withoutUrl } = RD2;
+    await expectRefusal('registro incompleto', 'tv30_remote_device_write', [RD_HANDLE, ...flatten(withoutUrl)], ['field url: required, absent']);
+
+    assert.equal(await fcall('tv30_remote_device_remove', RD_HANDLE), 1);
+    assert.equal(await fcall('tv30_remote_device_remove', RD_HANDLE), 0);
+    assert.equal(await r('EXISTS', key), 0);
+
+    await fcall('tv30_remote_device_write', RD_HANDLE, ...flatten(RD2));
+    await fcall('tv30_remote_device_write', other.split(':').pop(), ...flatten(RD2));
+    await fcall('tv30_v100_remote_device_write', RD_HANDLE, ...flatten(RD));
+    assert.equal(await fcall('tv30_remote_devices_clear'), 2);
+    assert.equal(await r('EXISTS', key), 0);
+    assert.equal(await r('EXISTS', other), 0);
+    assert.equal(await r('EXISTS', `v100.0:remote-device:${RD_HANDLE}`), 1, 'a limpeza nao toca a familia da 100.0');
+    assert.equal(await fcall('tv30_remote_devices_clear'), 0);
+    assert.deepEqual(await audit(), []);
+});
+
 test('dispositivos remotos da 100.0: regrava inteiro, remove e limpa so a propria familia', async () => {
     const key = `v100.0:remote-device:${RD_HANDLE}`;
     const other = 'v100.0:remote-device:3c8a7d2f-5e4b-4a9c-8d1e-2f3a4b5c6d7e';
@@ -846,8 +883,6 @@ test('auditoria: cada tipo de problema gravado a mao aparece com chave, familia 
 });
 
 test('auditoria nao olha chaves fora do alcance (schema.json, outOfScope)', async () => {
-    await r('SADD', 'remote-devices:index', 'h1');
-    await r('HSET', 'remote-device:h1', 'deviceClass', 'x');
     await r('SET', 'seed:done', '1');
     await r('SET', 'tv30:meu-componente:exemplo', 'v');
     assert.deepEqual(await audit(), []);

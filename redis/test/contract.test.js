@@ -86,6 +86,23 @@ test('tv3ws: auth-manager de verdade (autorizar, emitir e rotacionar, bloquear, 
     assert.equal(await r('SISMEMBER', 'clients:authorized', 'c-x'), 0);
 });
 
+test('tv3ws: adaptador da projecao dos registros da 2.0 (regrava, remove, limpa no boot)', async () => {
+    const handle = '2b7f6c1e-4d3a-4f8b-9c2d-1e0f3a4b5c6d';
+    const key = `remote-device:${handle}`;
+    const record = { deviceClass: 'sensory-effect', supportedTypes: '["light"]', url: 'ws://localhost:40001', registeredBy: 'dispositivo-1' };
+    await tv.writeRemoteDevice(handle, record);
+    await tv.writeRemoteDevice(handle, { ...record, deviceClass: 'outra' });
+    assert.equal(await r('HGET', key, 'deviceClass'), 'outra');
+    assert.deepEqual(await audit(), []);
+    await assert.rejects(tv.writeRemoteDevice(handle, { ...record, url: '' }), SCHEMA_REFUSAL);
+    await tv.removeRemoteDevice(handle);
+    assert.equal(await r('EXISTS', key), 0);
+    await tv.writeRemoteDevice(handle, record);
+    await tv.clearRemoteDevices();
+    assert.equal(await r('EXISTS', key), 0, 'a partida limpa a projecao anterior');
+    assert.deepEqual(await audit(), []);
+});
+
 test('tv3ws: projecao de verdade dos registros da 100.0 (regrava, remove, limpa no boot)', async () => {
     const projection = require(path.join(TV3WS, 'src', 'v100.0', 'modules', 'remote-device', 'projection.ts'));
     const Registry = require(path.join(TV3WS, 'src', 'v100.0', 'modules', 'remote-device', 'registry.ts')).default;
