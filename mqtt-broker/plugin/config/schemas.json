@@ -1356,6 +1356,342 @@
     "additionalProperties": false,
     "description": "Aviso da escrita de atributos de emissora no perfil (C.6.14.5, Tabela C.74), NAO retido: o texto em value e o prazo em ms em timeout. Publicador: tv3ws; assinante: aop-shell."
   },
+  "aop/remote-devices/sensory-effect/registry": {
+    "type": "object",
+    "description": "Change in a registration of the sensory-effect class (C.6.15.2, C.6.15.3), NOT retained: registered, updated (the WebSocket of the device connected or disconnected) or cancelled. The registration itself is read from remote-device:{handle} (2.0) or v100.0:remote-device:{handle} (100.0). Publisher: tv3ws. Subscriber: aop-cc (aop-sensory-effect-manager).",
+    "properties": {
+      "event": {
+        "type": "string",
+        "enum": [
+          "registered",
+          "updated",
+          "cancelled"
+        ]
+      },
+      "handle": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "description": "handle of the registration (C.6.15.2)"
+      },
+      "apiVersion": {
+        "type": "string",
+        "enum": [
+          "2.0",
+          "100.0"
+        ],
+        "description": "API version of the registration"
+      },
+      "connected": {
+        "type": "boolean",
+        "description": "whether the WebSocket of the device is connected"
+      }
+    },
+    "required": [
+      "event",
+      "handle",
+      "apiVersion",
+      "connected"
+    ],
+    "additionalProperties": false
+  },
+  "aop/remote-devices/sensory-effect/+/from-device": {
+    "type": "object",
+    "description": "A message the device of the handle of the third level sent on its WebSocket (C.6.15.5), relayed as is, NOT retained: a capability report (Table A.44) or an event transition notification (Table A.33). aop-cc validates the form. Publisher: tv3ws. Subscriber: aop-cc (aop-sensory-effect-manager)."
+  },
+  "aop/remote-devices/sensory-effect/+/to-device": {
+    "type": "object",
+    "description": "A message for the device of the handle of the third level, NOT retained, that tv3ws sends on its WebSocket as is: a capability request (Table A.43) or a command in the vocabulary of Table C.83 with the nodeId of aop-cc. Publisher: aop-cc (aop-sensory-effect-manager). Subscriber: tv3ws."
+  },
+  "aop/sensory-effect-renderers/+/registration": {
+    "type": "object",
+    "description": "Registration of the local renderer of the id of the second level (ABNT NBR 25608, A.4.8.1), RETAINED: the supported types and the capabilities of each, republished at each change; the empty publication, also the last will of the renderer, cancels the registration. Publisher: the local renderer. Subscriber: aop-cc (aop-sensory-effect-manager).",
+    "properties": {
+      "supportedTypes": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "enum": [
+            "LightType",
+            "ScentType",
+            "WindType",
+            "TemperatureType",
+            "VibrationType",
+            "SprayingEffect",
+            "FogEffect"
+          ]
+        },
+        "description": "types of Table C.81"
+      },
+      "capabilities": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "effectType": {
+              "type": "string",
+              "enum": [
+                "LightType",
+                "ScentType",
+                "WindType",
+                "TemperatureType",
+                "VibrationType",
+                "SprayingEffect",
+                "FogEffect"
+              ]
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "description": "a capability, as in Table A.44: name and value; location and preparationTime (in ms) are those of Table A.45"
+              }
+            }
+          },
+          "required": [
+            "effectType",
+            "capabilities"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "supportedTypes",
+      "capabilities"
+    ],
+    "additionalProperties": false
+  },
+  "aop/sensory-effect-renderers/+/command": {
+    "type": "object",
+    "description": "Command for the local renderer of the id of the second level, in the vocabulary of Table C.83, NOT retained; the renderer answers on events with the same nodeId. Publisher: aop-cc (aop-sensory-effect-manager). Subscriber: the local renderer.",
+    "properties": {
+      "nodeId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256,
+        "description": "id of the command, generated by aop-cc"
+      },
+      "effectType": {
+        "type": "string",
+        "enum": [
+          "LightType",
+          "ScentType",
+          "WindType",
+          "TemperatureType",
+          "VibrationType",
+          "SprayingEffect",
+          "FogEffect"
+        ]
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "prepare",
+          "start",
+          "pause",
+          "resume",
+          "stop",
+          "set"
+        ]
+      },
+      "properties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "properties of the effect: name and value (Table C.83)"
+      }
+    },
+    "required": [
+      "nodeId",
+      "effectType",
+      "action",
+      "properties"
+    ],
+    "additionalProperties": false
+  },
+  "aop/sensory-effect-renderers/+/events": {
+    "type": "object",
+    "description": "Event transition notification of the local renderer of the id of the second level, as in Table A.33, NOT retained: the answer to a command, with its nodeId, or an aborts when an actuator loses the connection. Publisher: the local renderer. Subscriber: aop-cc (aop-sensory-effect-manager).",
+    "properties": {
+      "nodeId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "label": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "appId": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "eventType": {
+        "type": "string",
+        "enum": [
+          "presentation",
+          "preparation",
+          "attribution"
+        ]
+      },
+      "transition": {
+        "type": "string",
+        "enum": [
+          "starts",
+          "stops",
+          "aborts",
+          "pauses",
+          "resumes"
+        ]
+      },
+      "value": {},
+      "user": {
+        "type": "string",
+        "maxLength": 256
+      }
+    },
+    "required": [
+      "nodeId",
+      "eventType",
+      "transition"
+    ],
+    "additionalProperties": false
+  },
+  "aop/sensory-effect-manager/renderers": {
+    "type": "object",
+    "description": "Change in the registry of sensory effect renderers, NOT retained: added, updated (capabilities or state) or removed. The entry itself is read from sensory-effect-renderer:{rendererId}. Publisher: aop-cc (aop-sensory-effect-manager).",
+    "properties": {
+      "event": {
+        "type": "string",
+        "enum": [
+          "added",
+          "updated",
+          "removed"
+        ]
+      },
+      "rendererId": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "description": "<renderer-id> of C.6.16.2"
+      }
+    },
+    "required": [
+      "event",
+      "rendererId"
+    ],
+    "additionalProperties": false
+  },
+  "aop/sensory-effect-manager/renderers/+/command": {
+    "type": "object",
+    "description": "A request of C.6.16.3 for the renderer of the id of the fourth level, already validated, NOT retained; aop-cc answers on result with the same requestId. Publisher: tv3ws. Subscriber: aop-cc (aop-sensory-effect-manager).",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "effectType": {
+        "type": "string",
+        "enum": [
+          "LightType",
+          "ScentType",
+          "WindType",
+          "TemperatureType",
+          "VibrationType",
+          "SprayingEffect",
+          "FogEffect"
+        ]
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "prepare",
+          "start",
+          "pause",
+          "resume",
+          "stop",
+          "set"
+        ]
+      },
+      "properties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "properties of the effect: name and value (Table C.83)"
+      }
+    },
+    "required": [
+      "requestId",
+      "effectType",
+      "action",
+      "properties"
+    ],
+    "additionalProperties": false
+  },
+  "aop/sensory-effect-manager/renderers/+/result": {
+    "type": "object",
+    "description": "Answer to a command of the renderer of the id of the fourth level, NOT retained: the renderer after the transition (Table C.82), or the error not-actuated when the renderer could not be actuated (error 200 of C.6.16.3). Publisher: aop-cc (aop-sensory-effect-manager). Subscriber: tv3ws.",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "renderer": {
+        "type": "object",
+        "description": "the object of Table C.82"
+      },
+      "error": {
+        "type": "string",
+        "enum": [
+          "not-actuated"
+        ]
+      }
+    },
+    "required": [
+      "requestId"
+    ],
+    "minProperties": 2,
+    "maxProperties": 2,
+    "additionalProperties": false
+  },
   "aop/devices/+": {
     "description": "Handles dos dispositivos remotos registrados na classe do ultimo nivel do topico (C.6.15.2), RETIDO; a publicacao vazia apaga o retido quando a classe fica sem dispositivo. Publicador: tv3ws.",
     "type": "array",
