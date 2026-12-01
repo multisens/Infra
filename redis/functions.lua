@@ -1316,16 +1316,14 @@ OP.tv30_bind_remove = function(args)
   return redis.call('LREM', key, 0, args[2])
 end
 
--- Remote devices of API version 2.0: projection written by tv3ws.
-
--- Rewrites the whole record of the handle.
-OP.tv30_remote_device_write = function(args)
-  local usage = 'tv30_remote_device_write <handle> <field> <value> [...]'
+-- Rewrites the whole hash of the family whose single part is partName: the
+-- arguments are the part and the field pairs.
+local function writeWholeRecord(famName, partName, args, usage)
   if #args < 3 then
     fail('usage: ' .. usage)
   end
-  local fam = family(REMOTE_DEVICE)
-  local parts = { handle = args[1] }
+  local fam = family(famName)
+  local parts = { [partName] = args[1] }
   local key = validKey(fam, parts)
   local record = fieldPairs(args, 2, usage)
   ensure(key, hashReasons(fam, parts, record, nil))
@@ -1335,16 +1333,18 @@ OP.tv30_remote_device_write = function(args)
   return 1
 end
 
-OP.tv30_remote_device_remove = function(args)
-  ensureArgs(args, 1, 'tv30_remote_device_remove <handle>')
-  ensureNotEmpty(args[1], 'handle')
-  local key = keyOf(family(REMOTE_DEVICE), { handle = args[1] })
+-- DEL of the key of the family whose single part is partName.
+local function removeRecord(famName, partName, args, usage)
+  ensureArgs(args, 1, usage)
+  ensureNotEmpty(args[1], partName)
+  local key = keyOf(family(famName), { [partName] = args[1] })
   return redis.call('DEL', key)
 end
 
-OP.tv30_remote_devices_clear = function(args)
-  ensureArgs(args, 0, 'tv30_remote_devices_clear')
-  local prefix = string.gsub(family(REMOTE_DEVICE).key, '{handle}', '')
+-- DEL of every key of the family whose single part is partName.
+local function clearFamily(famName, partName, args, usage)
+  ensureArgs(args, 0, usage)
+  local prefix = string.gsub(family(famName).key, '{' .. partName .. '}', '')
   local removed = 0
   local cursor = '0'
   repeat
@@ -1355,47 +1355,34 @@ OP.tv30_remote_devices_clear = function(args)
     end
   until cursor == '0'
   return removed
+end
+
+-- Remote devices of API version 2.0: projection written by tv3ws.
+
+OP.tv30_remote_device_write = function(args)
+  return writeWholeRecord(REMOTE_DEVICE, 'handle', args, 'tv30_remote_device_write <handle> <field> <value> [...]')
+end
+
+OP.tv30_remote_device_remove = function(args)
+  return removeRecord(REMOTE_DEVICE, 'handle', args, 'tv30_remote_device_remove <handle>')
+end
+
+OP.tv30_remote_devices_clear = function(args)
+  return clearFamily(REMOTE_DEVICE, 'handle', args, 'tv30_remote_devices_clear')
 end
 
 -- Remote devices of API version 100.0: projection written by tv3ws.
 
--- Rewrites the whole record of the handle.
 OP.tv30_v100_remote_device_write = function(args)
-  local usage = 'tv30_v100_remote_device_write <handle> <field> <value> [...]'
-  if #args < 3 then
-    fail('usage: ' .. usage)
-  end
-  local fam = family(V100_REMOTE_DEVICE)
-  local parts = { handle = args[1] }
-  local key = validKey(fam, parts)
-  local record = fieldPairs(args, 2, usage)
-  ensure(key, hashReasons(fam, parts, record, nil))
-  ensureType(fam, key)
-  redis.call('DEL', key)
-  inBatches('HSET', key, flatten(record))
-  return 1
+  return writeWholeRecord(V100_REMOTE_DEVICE, 'handle', args, 'tv30_v100_remote_device_write <handle> <field> <value> [...]')
 end
 
 OP.tv30_v100_remote_device_remove = function(args)
-  ensureArgs(args, 1, 'tv30_v100_remote_device_remove <handle>')
-  ensureNotEmpty(args[1], 'handle')
-  local key = keyOf(family(V100_REMOTE_DEVICE), { handle = args[1] })
-  return redis.call('DEL', key)
+  return removeRecord(V100_REMOTE_DEVICE, 'handle', args, 'tv30_v100_remote_device_remove <handle>')
 end
 
 OP.tv30_v100_remote_devices_clear = function(args)
-  ensureArgs(args, 0, 'tv30_v100_remote_devices_clear')
-  local prefix = string.gsub(family(V100_REMOTE_DEVICE).key, '{handle}', '')
-  local removed = 0
-  local cursor = '0'
-  repeat
-    local r = redis.call('SCAN', cursor, 'MATCH', escapeGlob(prefix) .. '*', 'COUNT', 500)
-    cursor = r[1]
-    for _, key in ipairs(r[2]) do
-      removed = removed + redis.call('DEL', key)
-    end
-  until cursor == '0'
-  return removed
+  return clearFamily(V100_REMOTE_DEVICE, 'handle', args, 'tv30_v100_remote_devices_clear')
 end
 
 local function membersOf(key)
