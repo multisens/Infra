@@ -27,6 +27,19 @@ const SCHEMA_REFUSAL = { message: /^TV30SCHEMA / };
 require(path.join(TV3WS, 'node_modules', 'ts-node')).register({
     project: path.join(TV3WS, 'tsconfig.json'), transpileOnly: true,
 });
+// The broker is not part of the contract: the mqtt-client of tv3ws, which
+// the projection of 100.0 loads, is a double that drops what it gets.
+const Module = require('module');
+const mqttFile = require.resolve(path.join(TV3WS, 'src', 'mqtt-client.ts'));
+const mqttDouble = new Module(mqttFile);
+mqttDouble.filename = mqttFile;
+mqttDouble.loaded = true;
+mqttDouble.exports = {
+    __esModule: true,
+    default: { publish() {}, addTopicHandler() {}, removeTopicHandler() {} },
+    TOPICS: {},
+};
+require.cache[mqttFile] = mqttDouble;
 const tv = require(path.join(TV3WS, 'src', 'redis-functions.ts'));
 const tvRedis = require(path.join(TV3WS, 'src', 'redis-client.ts')).default;
 const auth = require(path.join(TV3WS, 'src', 'modules', 'auth-manager', 'manager.ts'));
