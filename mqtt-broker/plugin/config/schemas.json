@@ -1358,14 +1358,15 @@
   },
   "aop/remote-devices/sensory-effect/registry": {
     "type": "object",
-    "description": "Change in a registration of the sensory-effect class (C.6.15.2, C.6.15.3), NOT retained: registered, updated (the WebSocket of the device connected or disconnected) or cancelled. The registration itself is read from remote-device:{handle} (2.0) or v100.0:remote-device:{handle} (100.0). Publisher: tv3ws. Subscriber: aop-cc (aop-sensory-effect-manager).",
+    "description": "Change in a registration of the sensory-effect class (C.6.15.2, C.6.15.3), NOT retained: registered, updated (the registration changed, or the WebSocket of the device connected or disconnected) or cancelled, with the handle and whether the WebSocket is connected; cleared, with only the API version, when tv3ws starts with no registration of that version. The registration itself is read from remote-device:{handle} (2.0) or v100.0:remote-device:{handle} (100.0). Publisher: tv3ws. Subscriber: aop-cc (aop-sensory-effect-manager).",
     "properties": {
       "event": {
         "type": "string",
         "enum": [
           "registered",
           "updated",
-          "cancelled"
+          "cancelled",
+          "cleared"
         ]
       },
       "handle": {
@@ -1388,9 +1389,7 @@
     },
     "required": [
       "event",
-      "handle",
-      "apiVersion",
-      "connected"
+      "apiVersion"
     ],
     "additionalProperties": false
   },
@@ -1691,17 +1690,6 @@
     "minProperties": 2,
     "maxProperties": 2,
     "additionalProperties": false
-  },
-  "aop/devices/+": {
-    "description": "Handles of the remote devices registered in the class of the last level of the topic (C.6.15.2), RETAINED; the empty publication clears the retained one when the class is left without a device. Publisher: tv3ws.",
-    "type": "array",
-    "minItems": 1,
-    "uniqueItems": true,
-    "items": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    }
   },
   "aop/+/+/doc/#": {
     "description": "Node events of the document of the application (service and appId in the first two levels), presented by a remote device: transition in .../eventNotification, user in .../user and value in .../value, as text, NOT retained. Publisher: tv3ws.",
