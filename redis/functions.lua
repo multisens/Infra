@@ -41,6 +41,9 @@ local REMOTE_DEVICE = 'remote-device:{handle}'
 -- Family of the remote devices of API version 100.0.
 local V100_REMOTE_DEVICE = 'v100.0:remote-device:{handle}'
 
+-- Family of the registry of sensory effect renderers.
+local SENSORY_EFFECT_RENDERER = 'sensory-effect-renderer:{rendererId}'
+
 -- Prefix of the error reply of a refusal by the schema.
 local ERROR_PREFIX = 'TV30SCHEMA'
 
@@ -74,6 +77,9 @@ local WRITE_FUNCTIONS = {
   'tv30_remote_device_remove',
   'tv30_remote_device_write',
   'tv30_remote_devices_clear',
+  'tv30_sensory_effect_renderer_remove',
+  'tv30_sensory_effect_renderer_write',
+  'tv30_sensory_effect_renderers_clear',
   'tv30_session_service',
   'tv30_session_user',
   'tv30_v100_remote_device_remove',
@@ -1369,6 +1375,20 @@ end
 
 OP.tv30_remote_devices_clear = function(args)
   return clearFamily(REMOTE_DEVICE, 'handle', args, 'tv30_remote_devices_clear')
+end
+
+-- Registry of sensory effect renderers, written by aop-cc.
+
+OP.tv30_sensory_effect_renderer_write = function(args)
+  return writeWholeRecord(SENSORY_EFFECT_RENDERER, 'rendererId', args, 'tv30_sensory_effect_renderer_write <rendererId> <field> <value> [...]')
+end
+
+OP.tv30_sensory_effect_renderer_remove = function(args)
+  return removeRecord(SENSORY_EFFECT_RENDERER, 'rendererId', args, 'tv30_sensory_effect_renderer_remove <rendererId>')
+end
+
+OP.tv30_sensory_effect_renderers_clear = function(args)
+  return clearFamily(SENSORY_EFFECT_RENDERER, 'rendererId', args, 'tv30_sensory_effect_renderers_clear')
 end
 
 -- Remote devices of API version 100.0: projection written by tv3ws.

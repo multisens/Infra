@@ -77,6 +77,18 @@ const RD_HANDLE = '2b7f6c1e-4d3a-4f8b-9c2d-1e0f3a4b5c6d';
 const RD2 = {
     deviceClass: 'sensory-effect', supportedTypes: '["light","wind"]', url: 'ws://localhost:40001', registeredBy: 'dispositivo-1',
 };
+// A local renderer of the registry: tv30_sensory_effect_renderer_write fields.
+const SER_ID = '5d2e8f1a-3b4c-4d5e-9f6a-7b8c9d0e1f2a';
+const CAPABILITY = { effectType: 'LightType', location: 'center', preparationTime: 500, state: 'stopped' };
+const SER = {
+    path: 'local', driverId: 'simulated-1', supportedTypes: '["LightType","WindType"]',
+    capabilities: JSON.stringify([CAPABILITY, { effectType: 'WindType', state: 'stopped' }]),
+};
+// A remote renderer: an SE Presentation Engine registered in API version 2.0.
+const SER_REMOTE = {
+    path: 'remote', handle: '2b7f6c1e-4d3a-4f8b-9c2d-1e0f3a4b5c6d', apiVersion: '2.0', supportedTypes: '["SprayingEffect"]',
+    capabilities: JSON.stringify([{ effectType: 'SprayingEffect', state: 'idle' }]),
+};
 const RD = {
     deviceId: '7c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f', deviceClass: 'sensory-effect', supportedTypes: '["light","wind"]',
     state: 'connected', paired: 'false', disconnectedAt: '1760000000000', registeredBy: 'dispositivo-1',
@@ -170,6 +182,10 @@ const SLOTS = {
         { label: '{serviceContextId}', rule: f => f.parts.serviceContextId, call: v => ['tv30_app_files', [v, CTX, JSON.stringify([APP_FILE])]], excerpt: '{serviceContextId} of the key:' },
         { label: 'nome de campo', rule: f => f.otherFields.name, call: v => ['tv30_app_files', [SCID, v, JSON.stringify([APP_FILE])]], excerpt: 'field name:' },
         { label: 'valor', rule: f => f.otherFields.value, call: v => ['tv30_app_files', [SCID, CTX, v]], excerpt: 'field "' },
+    ],
+    'sensory-effect-renderer:{rendererId}': [
+        { label: '{rendererId}', rule: f => f.parts.rendererId, call: v => ['tv30_sensory_effect_renderer_write', [v, ...flatten(SER)]], excerpt: '{rendererId} of the key:' },
+        ...perFieldSlots(fieldName => v => ['tv30_sensory_effect_renderer_write', [SER_ID, ...flatten({ ...serBase(fieldName, v), [fieldName]: v })]]),
     ],
     'v100.0:remote-device:{handle}': [
         { label: '{handle}', rule: f => f.parts.handle, call: v => ['tv30_v100_remote_device_write', [v, ...flatten(RD)]], excerpt: '{handle} of the key:' },
@@ -271,9 +287,12 @@ for (const fam of SCHEMA.families.filter(f => f.functions.length > 0)) {
             }
         }
         // Required, conditional and unexpected fields. tv30_avatar_write takes
-        // the fields as positional arguments: none can be absent or extra.
+        // the fields as positional arguments: none can be absent or extra. A
+        // field required only under a condition is taken out of the record
+        // of the family that meets it (the third element, when the first
+        // record does not).
         if (fam.fields && fam.family !== 'avatar:{name}') {
-            const [base, callWith] = {
+            const [base, callWith, alternatives = []] = {
                 'session:current-service': [SVC, h => ['tv30_session_service', flatten(h)]],
                 'session:current-app': [APP, h => ['tv30_current_app', flatten(h)]],
                 'user:{id}': [PROFILE, h => ['tv30_profile_write', profileArgs(P1, [], h)]],
@@ -281,19 +300,21 @@ for (const fam of SCHEMA.families.filter(f => f.functions.length > 0)) {
                 'platform:capabilities': [CAPS, h => ['tv30_platform_capabilities', flatten(h)]],
                 'remote-device:{handle}': [RD2, h => ['tv30_remote_device_write', [RD_HANDLE, ...flatten(h)]]],
                 'v100.0:remote-device:{handle}': [RD, h => ['tv30_v100_remote_device_write', [RD_HANDLE, ...flatten(h)]]],
+                'sensory-effect-renderer:{rendererId}': [SER, h => ['tv30_sensory_effect_renderer_write', [SER_ID, ...flatten(h)]], [SER_REMOTE]],
             }[fam.family];
             for (const [fieldName, r0] of Object.entries(fam.fields)) {
                 const rule = resolve(r0);
-                const without = { ...base };
+                const c = rule.requiredIf;
+                const record = c ? [base, ...alternatives].find(b => b[c.field] === c.value) ?? base : base;
+                const without = { ...record };
                 delete without[fieldName];
                 await resetDatabase();
                 const [fnName, args] = callWith(without);
                 if (rule.required) {
                     await expectRefusal(`${fam.family} sem ${fieldName}`, fnName, args, [`field ${fieldName}: required, absent`]);
                     cases++;
-                } else if (rule.requiredIf) {
-                    const c = rule.requiredIf;
-                    assert.equal(base[c.field], c.value, `base do teste com ${c.field}=${c.value}`);
+                } else if (c) {
+                    assert.equal(record[c.field], c.value, `base do teste com ${c.field}=${c.value}`);
                     await expectRefusal(`${fam.family} sem ${fieldName} com ${c.field}=${c.value}`, fnName, args, [`field ${fieldName}: required when ${c.field}=${c.value}`]);
                     cases++;
                 } else {
@@ -715,6 +736,41 @@ test('dispositivos remotos da 2.0: regrava inteiro, remove e limpa so a propria 
     assert.equal(await r('EXISTS', other), 0);
     assert.equal(await r('EXISTS', `v100.0:remote-device:${RD_HANDLE}`), 1, 'a limpeza nao toca a familia da 100.0');
     assert.equal(await fcall('tv30_remote_devices_clear'), 0);
+    assert.deepEqual(await audit(), []);
+});
+
+test('registro de renderizadores: regrava inteiro, pede a origem do caminho, remove e limpa so a propria familia', async () => {
+    const key = `sensory-effect-renderer:${SER_ID}`;
+    const other = '6e3f9a2b-4c5d-4e6f-8a7b-8c9d0e1f2a3b';
+    await fcall('tv30_sensory_effect_renderer_write', SER_ID, ...flatten(SER));
+    await fcall('tv30_sensory_effect_renderer_write', SER_ID, ...flatten(SER_REMOTE));
+    const h = await r('HGETALL', key);
+    assert.deepEqual(Object.fromEntries(Array.from({ length: h.length / 2 }, (_, i) => [h[2 * i], h[2 * i + 1]])), SER_REMOTE);
+    assert.deepEqual(await audit(), []);
+    // The remote path needs the handle and the API version of the
+    // registration.
+    const { apiVersion, ...withoutVersion } = SER_REMOTE;
+    await expectRefusal('remoto sem apiVersion', 'tv30_sensory_effect_renderer_write', [SER_ID, ...flatten(withoutVersion)],
+        ['field apiVersion: required when path=remote, absent']);
+    // A capability has only the members of Table C.81.
+    const extra = JSON.stringify([{ effectType: 'LightType', state: 'stopped', color: 'red' }]);
+    await expectRefusal('capacidade fora da Tabela C.81', 'tv30_sensory_effect_renderer_write', [SER_ID, ...flatten({ ...SER, capabilities: extra })],
+        ['field capabilities: item 0: member "color" not in the schema']);
+    // Spelling of Table C.81, not of Table A.41.
+    await expectRefusal('tipo com a grafia da Tabela A.41', 'tv30_sensory_effect_renderer_write', [SER_ID, ...flatten({ ...SER, supportedTypes: '["SprayingType"]' })],
+        ['field supportedTypes: item 0: must be one of']);
+
+    assert.equal(await fcall('tv30_sensory_effect_renderer_remove', SER_ID), 1);
+    assert.equal(await fcall('tv30_sensory_effect_renderer_remove', SER_ID), 0);
+    assert.equal(await r('EXISTS', key), 0);
+
+    await fcall('tv30_sensory_effect_renderer_write', SER_ID, ...flatten(SER));
+    await fcall('tv30_sensory_effect_renderer_write', other, ...flatten(SER));
+    await fcall('tv30_remote_device_write', RD_HANDLE, ...flatten(RD2));
+    assert.equal(await fcall('tv30_sensory_effect_renderers_clear'), 2);
+    assert.equal(await r('EXISTS', key), 0);
+    assert.equal(await r('EXISTS', `remote-device:${RD_HANDLE}`), 1, 'a limpeza nao toca os dispositivos remotos');
+    assert.equal(await fcall('tv30_sensory_effect_renderers_clear'), 0);
     assert.deepEqual(await audit(), []);
 });
 
@@ -1265,6 +1321,8 @@ function violations(rule, asJson = false) {
                 let first = 'ok';
                 if (items.type === 'integer') {
                     first = 0;
+                } else if (items.type === 'enum') {
+                    first = items.values[0];
                 } else if (items.type === 'json') {
                     first = validJson(items);
                 }
@@ -1344,14 +1402,22 @@ function acceptances(rule) {
                 return [JSON.stringify(ANNOUNCED_RECORD), JSON.stringify({ ...ANNOUNCED_RECORD, mainAvOverTheAir: false, groupingType: 'mandatoryGrouping' })];
             }
             return ['HS256', 'HS512', 'RS256', 'RS512'].map(alg => JSON.stringify({ ...validJson(rule), alg }));
-        case 'jsonList':
-            if (resolve(rule.items).type === 'json') {
+        case 'jsonList': {
+            const items = resolve(rule.items);
+            if (items.type === 'enum') {
+                return ['[]', JSON.stringify([items.values[0]]), JSON.stringify(items.values)];
+            }
+            if (items.type === 'json' && items.fields.effectType) {
+                return ['[]', JSON.stringify([CAPABILITY]), JSON.stringify([CAPABILITY, { effectType: 'FogEffect', location: 'left', preparationTime: 0, state: 'idle' }])];
+            }
+            if (items.type === 'json') {
                 return ['[]', JSON.stringify([APP_FILE]), JSON.stringify([APP_FILE, { ...APP_FILE, location: 'js/app.js', transferLength: 0 }])];
             }
             if (resolve(rule.items).min >= 1) {
                 return ['[]', '["light"]', '["light","wind"]'];
             }
             return ['[]', '["light"]', '["light","wind"]', '[""]'];
+        }
         default: throw new Error(`tipo de regra sem gerador de aceitacoes neste teste: ${rule.type}`);
     }
 }
@@ -1372,8 +1438,18 @@ function validJson(rule) {
     if (rule.fields.appName) {
         return { ...BAM };
     }
+    if (rule.fields.effectType) {
+        return { ...CAPABILITY };
+    }
     assert.ok(rule.fields.alg && rule.fields.key && rule.fields.registeredAt, 'o gerador de JSON so conhece bind-context, services:announced e o BAM');
     return { ...BIND_ENTRY };
+}
+
+// The record of the remote path for its own fields and for path=remote; the
+// one of the local path for the rest.
+function serBase(fieldName, value) {
+    const remote = ['handle', 'apiVersion'].includes(fieldName) || (fieldName === 'path' && value === 'remote');
+    return remote ? SER_REMOTE : SER;
 }
 
 // One slot per declared field; the family comes when the cases are
