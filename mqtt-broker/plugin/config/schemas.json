@@ -31,7 +31,7 @@
       ],
       "additionalProperties": false
     },
-    "description": "The services announced in the LLS, one per BAM of the BAMTs received, without repetition, RETAINED; an empty list = none. The same content as services:announced in Redis, written before the publication. Without the integer serviceId of C.6.3.1, which the BAM does not carry. Publisher: aop-transport-layer-metadata-lls, in the process of the AoP, at each BAMT received or withdrawn and on boot."
+    "description": "The Bootstrap Applications of the Application Catalog, in the order of presentation, without repetition, RETAINED; an empty list = none. The same services as services:announced in Redis, written before the publication. Without the integer serviceId of C.6.3.1, which the BAM does not carry. Publisher: aop-application-catalog, in the process of aop-cc, at each scan marker that changes the catalog and on boot."
   },
   "aop/display/layers/rxgui": {
     "type": "string",

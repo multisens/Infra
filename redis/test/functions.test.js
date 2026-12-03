@@ -49,7 +49,8 @@ const BAM = {
     globalServiceId: 'urn:tv30:service:a', appVersion: 1, appName: 'Canal A', backgroundColor: '#000000',
     foregroundColor: '#ffffff', appIcon: SVG_INLINE, bannerIcon: SVG_INLINE, fallbackMediaURLs: ['http://x.example/a.mpd'],
 };
-const ANNOUNCED_RECORD = { bsid: 10, serviceId: 1001, majorChannelNo: 10, minorChannelNo: 1, mainAvOverTheAir: true, receptionQuality: 80, bam: BAM };
+const ANNOUNCED_RECORD = { bsid: 10, serviceId: 1001, majorChannelNo: 10, minorChannelNo: 1, mainAvOverTheAir: true, receptionQuality: 80,
+    configuration: 'Broadcast', position: 1, bam: BAM };
 const ORIGIN = 'http://users-test.apps.localhost:8080';
 // A file of the Application Context Cache: tv30_cache_put arguments.
 const CTX = 'urn:tv30:ctx:a';

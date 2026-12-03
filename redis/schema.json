@@ -5,7 +5,7 @@
     "Redis, the functions and this schema belong to the testbed, not to ABNT NBR 25608;",
     "the 'source' field of each rule says where it came from (section of the standard, schemas.json of the broker or code)."
   ],
-  "version": "20",
+  "version": "21",
   "library": "tv30",
   "errorPrefix": "TV30SCHEMA",
 
@@ -390,8 +390,8 @@
       "family": "services:announced",
       "key": "services:announced",
       "type": "hash",
-      "owner": "aop-application-catalog (in the process of the AoP)",
-      "description": "The Application Catalog: each Bootstrap Application listed, by its globalServiceId (Table 6), which is the serviceContextId of the routes (C.3.5), to its record: the RF channel and the SLT entry it came from and its BAM (ACFR-37). Rewritten whole at each scan marker, after the computation of ACFR-12 and ACFR-21 to ACFR-28; the listed globalServiceIds go to the retained topic aop/services. The edge answers 304 in C.6.14.2 and C.6.14.5 to a service outside here.",
+      "owner": "aop-application-catalog (in the process of aop-cc)",
+      "description": "The Application Catalog: each Bootstrap Application listed, by its globalServiceId (Table 6), which is the serviceContextId of the routes (C.3.5), to its record: the RF channel and the SLT entry it came from, its BAM (ACFR-37) and its place among the items. Rewritten whole at each scan marker, after the computation of ACFR-06, ACFR-12, ACFR-21 to ACFR-28 and ACFR-32 to ACFR-35; the listed globalServiceIds go, in the order of the position, to the retained topic aop/services. The shell shows the records in the order of the position, each grouping as one item. The edge answers 304 in C.6.14.2 and C.6.14.5 to a service outside here.",
       "otherFields": {
         "name": { "ref": "serviceId" },
         "value": {
@@ -404,6 +404,9 @@
             "mainAvOverTheAir": { "type": "boolean", "required": true, "source": "main audiovisual content over the air (ACFR-23, ACFR-26, ACFR-28); added to the SLT by the testbed" },
             "receptionQuality": { "type": "integer", "min": 0, "max": 100, "required": true, "source": "in place of the CNR of the signaling channel (ACFR-28); added to the SLT by the testbed" },
             "groupingType": { "type": "enum", "values": ["optionalGrouping", "mandatoryGrouping", "noGrouping"], "source": "BAMT@groupingType (ABNT NBR 25602, 8.2.2)" },
+            "configuration": { "type": "enum", "values": ["Broadcast", "Broadband"], "required": true, "source": "SLT.Service@configuration (ATSC A/331, 6.3); required in the broker topic tlm/lls/+/slt" },
+            "position": { "type": "integer", "min": 1, "max": 60, "required": true, "source": "place in the order of presentation (ACFR-06), from 1; at most the size of the catalog (ACFR-27)" },
+            "groupedUnder": { "type": "text", "min": 1, "max": 256, "source": "globalServiceId of the member of lowest virtual number of the grouping shown as one item (ACFR-32 to ACFR-35); absent in the representative and outside such a grouping" },
             "bam": {
               "type": "json",
               "required": true,
@@ -567,7 +570,7 @@
     { "name": "tv30_app_contexts", "arguments": "<serviceContextId> [<appId> <appContextId> ...] (none = no BALD)", "effect": "rewrites the whole hash app:contexts:{serviceContextId} (DEL + HSET); without pairs, only the DEL", "returns": "number of applications in the hash", "callers": ["aop-cc (aop-transport-layer-metadata-sls: BALD of the service)"] },
     { "name": "tv30_app_files", "arguments": "<serviceContextId> [<appContextId> <JSON list of files> ...] (none = no S-TSID)", "effect": "rewrites the whole hash app:files:{serviceContextId} (DEL + HSET); without pairs, only the DEL", "returns": "number of contexts in the hash", "callers": ["aop-cc (aop-transport-layer-metadata-sls: S-TSID of the service)"] },
     { "name": "tv30_app_signaling_clear", "arguments": "(none)", "effect": "DEL of every app:contexts:* and app:files:*", "returns": "number of keys removed", "callers": ["aop-cc (boot)"] },
-    { "name": "tv30_announced_services", "arguments": "[<service id> <JSON record> ...] (none = empty catalog)", "effect": "rewrites the whole hash services:announced (DEL + HSET), whatever the type it had; without arguments, only the DEL", "returns": "number of services in the hash", "callers": ["AoP (aop-application-catalog: scan marker)"] },
+    { "name": "tv30_announced_services", "arguments": "[<service id> <JSON record> ...] (none = empty catalog)", "effect": "rewrites the whole hash services:announced (DEL + HSET), whatever the type it had; without arguments, only the DEL", "returns": "number of services in the hash", "callers": ["aop-cc (aop-application-catalog: scan marker)"] },
     { "name": "tv30_bind_register", "arguments": "<service id> <JSON entry>", "effect": "RPUSH bind-context:{serviceId}", "returns": "length of the list", "callers": ["edge (C.6.8.2)"] },
     { "name": "tv30_bind_remove", "arguments": "<service id> <exact JSON entry>", "effect": "LREM bind-context:{serviceId} 0", "returns": "number of entries removed", "callers": ["edge (C.6.8.4)"] },
     { "name": "tv30_remote_device_write", "arguments": "<handle> <field> <value> [...] (the whole record)", "effect": "rewrites the whole hash remote-device:{handle} (DEL + HSET)", "returns": "1", "callers": ["tv3ws (projection of the registrations of 2.0)"] },

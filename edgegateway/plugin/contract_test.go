@@ -159,7 +159,7 @@ func TestContractFunctions(t *testing.T) {
 // A valid record of services:announced for the service gsid.
 func catalogRecord(gsid string) string {
 	const svg = `<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>`
-	return `{"bsid":10,"serviceId":1001,"mainAvOverTheAir":true,"receptionQuality":80,"bam":{` +
+	return `{"bsid":10,"serviceId":1001,"mainAvOverTheAir":true,"receptionQuality":80,"configuration":"Broadcast","position":1,"bam":{` +
 		`"globalServiceId":"` + gsid + `","appVersion":1,"appName":"A","backgroundColor":"#000000",` +
 		`"foregroundColor":"#ffffff","appIcon":"` + svg + `","bannerIcon":"` + svg + `"}}`
 }
