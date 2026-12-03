@@ -1146,6 +1146,28 @@
     ],
     "additionalProperties": false
   },
+  "tlm/media": {
+    "description": "The media of the tuned service for the Persistent Media Player: the MPD served by aop-cc on the origin of the object proxy when the SLS has one; without it, the first of the fallbackMediaURLs of the BAM (Table 6); an HLS playlist only in the Broadband configuration. Retained; the empty message means no media. Publisher: aop-cc (aop-dash-streams), at each change and on boot.",
+    "type": "object",
+    "properties": {
+      "serviceId": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535
+      },
+      "url": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048,
+        "pattern": "^https?://[^[:space:]]+$"
+      }
+    },
+    "required": [
+      "serviceId",
+      "url"
+    ],
+    "additionalProperties": false
+  },
   "tlm/object/+/available": {
     "description": "Object event 'available' of the service {serviceId}: an enumerated object became available, or passed with a new lastModified (implementation document, 5.6). Not retained. Publisher: aop-cc (aop-transport-layer-object-proxy).",
     "type": "object",
