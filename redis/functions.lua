@@ -65,6 +65,9 @@ local WRITE_FUNCTIONS = {
   'tv30_client_add_authorized',
   'tv30_client_authorize',
   'tv30_client_block',
+  'tv30_client_display_name',
+  'tv30_client_remove',
+  'tv30_client_unblock',
   'tv30_client_write',
   'tv30_current_app',
   'tv30_origin_register',
@@ -1155,6 +1158,49 @@ OP.tv30_client_block = function(args)
   ensureType(fBlocked, fBlocked.key)
   redis.call('SREM', fAuth.key, id)
   redis.call('SADD', fBlocked.key, id)
+  return 1
+end
+
+OP.tv30_client_display_name = function(args)
+  ensureArgs(args, 2, 'tv30_client_display_name <id> <display-name>')
+  local fam = family('clients:display-name')
+  local h = { [args[1]] = args[2] }
+  mergeHash(fam, {}, fam.key, h)
+  redis.call('HSET', fam.key, args[1], args[2])
+  return 1
+end
+
+-- Only a client with a record was authorized once: the one refused at the
+-- first request cannot be unblocked (C.4.2.2).
+OP.tv30_client_unblock = function(args)
+  ensureArgs(args, 1, 'tv30_client_unblock <id>')
+  local id = args[1]
+  local fRecord, _, key = validClientId(id)
+  local fAuth, fBlocked = family('clients:authorized'), family('clients:blocked')
+  ensureType(fAuth, fAuth.key)
+  ensureType(fBlocked, fBlocked.key)
+  if redis.call('SISMEMBER', fBlocked.key, id) == 0 or redisType(key) ~= fRecord.type then
+    return 0
+  end
+  redis.call('SREM', fBlocked.key, id)
+  redis.call('SADD', fAuth.key, id)
+  return 1
+end
+
+OP.tv30_client_remove = function(args)
+  ensureArgs(args, 1, 'tv30_client_remove <id>')
+  local id = args[1]
+  local _, _, key = validClientId(id)
+  local fAuth, fBlocked = family('clients:authorized'), family('clients:blocked')
+  local fNames = family('clients:display-name')
+  ensureType(fAuth, fAuth.key)
+  ensureType(fBlocked, fBlocked.key)
+  redis.call('SREM', fAuth.key, id)
+  redis.call('SREM', fBlocked.key, id)
+  redis.call('DEL', key)
+  if ensureType(fNames, fNames.key) then
+    redis.call('HDEL', fNames.key, id)
+  end
   return 1
 end
 

@@ -5,7 +5,7 @@
     "Redis, the functions and this schema belong to the testbed, not to ABNT NBR 25608;",
     "the 'source' field of each rule says where it came from (section of the standard, schemas.json of the broker or code)."
   ],
-  "version": "21",
+  "version": "22",
   "library": "tv30",
   "errorPrefix": "TV30SCHEMA",
 
@@ -346,7 +346,11 @@
       "key": "client:{id}",
       "type": "hash",
       "owner": "tv3ws",
-      "description": "Authorized client (C.6.1): class and issued credentials. Stays also after a block.",
+      "writers": [
+        { "component": "tv3ws", "operation": "authorizes the client and stores its credentials (C.6.1.2, C.6.1.3)", "function": "tv30_client_authorize, tv30_client_write" },
+        { "component": "aop-access-panel (in the process of the AoP)", "operation": "deletes the record when the viewer removes the entry from the history of authorizations (C.4.2.2)", "function": "tv30_client_remove" }
+      ],
+      "description": "Authorized client (C.6.1): class and issued credentials. Stays also after a block, so that an unblock restores the clientid and the refresh token (C.4.2.2).",
       "parts": { "id": { "ref": "clientId" } },
       "fields": {
         "class": { "type": "enum", "values": ["associated", "standAlone", "nonLocal"], "required": true, "source": "client classes of the testbed (C.4.1)" },
@@ -354,16 +358,20 @@
         "accessToken": { "type": "text", "min": 1, "source": "C.6.1.3; absent until the first /tv3/token" }
       },
       "otherFields": false,
-      "functions": ["tv30_client_write", "tv30_client_authorize"]
+      "functions": ["tv30_client_write", "tv30_client_authorize", "tv30_client_remove"]
     },
     {
       "family": "clients:authorized",
       "key": "clients:authorized",
       "type": "set",
       "owner": "tv3ws",
+      "writers": [
+        { "component": "tv3ws", "operation": "authorizes and blocks in the authorization request (C.4.2.1, C.4.2.3, C.4.3)", "function": "tv30_client_authorize, tv30_client_block, tv30_client_add_authorized" },
+        { "component": "aop-access-panel (in the process of the AoP)", "operation": "blocks, unblocks and removes the entry in the history of authorizations (C.4.2.2)", "function": "tv30_client_block, tv30_client_unblock, tv30_client_remove" }
+      ],
       "description": "Clients authorized by the viewer. Disjoint from clients:blocked.",
       "members": { "ref": "clientId" },
-      "functions": ["tv30_client_authorize", "tv30_client_block", "tv30_client_add_authorized"]
+      "functions": ["tv30_client_authorize", "tv30_client_block", "tv30_client_add_authorized", "tv30_client_unblock", "tv30_client_remove"]
     },
     {
       "family": "clients:blocked",
@@ -371,8 +379,28 @@
       "type": "set",
       "owner": "tv3ws",
       "description": "Clients refused or blocked by the viewer (C.4.2.2); the edge answers 107 to their token.",
+      "writers": [
+        { "component": "tv3ws", "operation": "blocks the client refused in the authorization pop-up (C.4.2.3)", "function": "tv30_client_block, tv30_client_authorize" },
+        { "component": "aop-access-panel (in the process of the AoP)", "operation": "blocks, unblocks and removes the entry in the history of authorizations (C.4.2.2)", "function": "tv30_client_block, tv30_client_unblock, tv30_client_remove" }
+      ],
       "members": { "ref": "clientId" },
-      "functions": ["tv30_client_authorize", "tv30_client_block"]
+      "functions": ["tv30_client_authorize", "tv30_client_block", "tv30_client_unblock", "tv30_client_remove"]
+    },
+    {
+      "family": "clients:display-name",
+      "key": "clients:display-name",
+      "type": "hash",
+      "owner": "tv3ws",
+      "writers": [
+        { "component": "tv3ws", "operation": "stores the display-name of each authorization request, granted or refused (C.6.1.2)", "function": "tv30_client_display_name" },
+        { "component": "aop-access-panel (in the process of the AoP)", "operation": "removes it with the entry of the history of authorizations (C.4.2.2)", "function": "tv30_client_remove" }
+      ],
+      "description": "The name each client gave in its authorization request, which the history of authorizations shows (C.4.2.2).",
+      "otherFields": {
+        "name": { "ref": "clientId" },
+        "value": { "type": "text", "min": 1, "max": 256, "source": "C.6.1.2: display-name, the client name displayed in the user interface" }
+      },
+      "functions": ["tv30_client_display_name", "tv30_client_remove"]
     },
     {
       "family": "origins:associated",
@@ -561,7 +589,10 @@
     { "name": "tv30_broadcaster_attributes", "arguments": "<id> <scid> <field> <value> [...] (an empty value removes the field)", "effect": "HDEL/HSET user:{id}:broadcaster-attrs:{scid}, with the 20 MB limit checked on the result", "returns": "number of fields changed", "callers": ["tv3ws (C.6.14.5)"] },
     { "name": "tv30_client_write", "arguments": "<id> <field> <value> [...]", "effect": "HSET client:{id} (adds or replaces fields)", "returns": "1", "callers": ["tv3ws (rotation of the refresh token, issue of the access token)"] },
     { "name": "tv30_client_authorize", "arguments": "<id> <field> <value> [...]", "effect": "HSET client:{id}; SREM clients:blocked; SADD clients:authorized", "returns": "1", "callers": ["tv3ws (C.6.1.2, pop-up accepted for a local client)", "tv3ws (C.6.1.3, challenge of a non-local client checked)"] },
-    { "name": "tv30_client_block", "arguments": "<id>", "effect": "SREM clients:authorized; SADD clients:blocked", "returns": "1", "callers": ["tv3ws (C.6.1.2, pop-up refused)"] },
+    { "name": "tv30_client_block", "arguments": "<id>", "effect": "SREM clients:authorized; SADD clients:blocked", "returns": "1", "callers": ["tv3ws (C.6.1.2, pop-up refused)", "aop-access-panel (history of authorizations)"] },
+    { "name": "tv30_client_display_name", "arguments": "<id> <display-name>", "effect": "HSET clients:display-name", "returns": "1", "callers": ["tv3ws (C.6.1.2, each authorization request that reaches the pop-up)"] },
+    { "name": "tv30_client_unblock", "arguments": "<id>", "effect": "SREM clients:blocked; SADD clients:authorized, only if client:{id} exists (a client never authorized cannot be unblocked, C.4.2.2)", "returns": "1 if unblocked, 0 otherwise", "callers": ["aop-access-panel (history of authorizations)"] },
+    { "name": "tv30_client_remove", "arguments": "<id>", "effect": "SREM clients:authorized and clients:blocked; DEL client:{id}; HDEL clients:display-name", "returns": "1", "callers": ["aop-access-panel (history of authorizations)"] },
     { "name": "tv30_client_add_authorized", "arguments": "<id>", "effect": "SADD clients:authorized, if the id is not in clients:blocked", "returns": "1 if added, 0 otherwise", "callers": ["tv3ws (boot: clients older than the set)"] },
     { "name": "tv30_origin_register", "arguments": "<origin> <service id>", "effect": "HSET origins:associated", "returns": "1", "callers": ["aop-cc (aop-application-lifecycle-manager: launch of an application)"] },
     { "name": "tv30_origin_remove", "arguments": "<origin>", "effect": "HDEL origins:associated", "returns": "1 if removed, 0 if absent", "callers": ["aop-cc (aop-application-lifecycle-manager: end or change of application)"] },

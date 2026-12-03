@@ -159,6 +159,10 @@ const SLOTS = {
     ],
     'clients:authorized': [{ label: 'member', rule: f => f.members, call: v => ['tv30_client_authorize', [v, ...flatten(CLIENT)]], excerpt: '{id} of the key:' }],
     'clients:blocked': [{ label: 'member', rule: f => f.members, call: v => ['tv30_client_block', [v]], excerpt: '{id} of the key:' }],
+    'clients:display-name': [
+        { label: 'nome de campo', rule: f => f.otherFields.name, call: v => ['tv30_client_display_name', [v, 'App']], excerpt: 'field name:' },
+        { label: 'valor', rule: f => f.otherFields.value, call: v => ['tv30_client_display_name', ['c1', v]], excerpt: 'field "' },
+    ],
     'origins:associated': [
         { label: 'nome de campo', rule: f => f.otherFields.name, call: v => ['tv30_origin_register', [v, 'urn:tv30:service:users-test']], excerpt: 'field name:' },
         { label: 'valor', rule: f => f.otherFields.value, call: v => ['tv30_origin_register', [ORIGIN, v]], excerpt: 'field "' },
@@ -661,6 +665,31 @@ test('clientes: autorizar e bloquear trocam o id de conjunto (disjuntos); grava 
     await r('HSET', 'client:velho', 'class', 'standAlone', 'refreshToken', 'r');
     assert.equal(await fcall('tv30_client_add_authorized', 'velho'), 1);
     assert.equal(await fcall('tv30_client_add_authorized', 'velho'), 0);
+    assert.deepEqual(await audit(), []);
+});
+
+test('historico de autorizacoes: nome de cada pedido; desbloquear so quem ja foi autorizado; apagar tira tudo', async () => {
+    await fcall('tv30_client_display_name', 'c1', 'App Um');
+    await fcall('tv30_client_display_name', 'c2', 'App Dois');
+    await fcall('tv30_client_authorize', 'c1', 'class', 'standAlone', 'refreshToken', 'r1');
+    await fcall('tv30_client_block', 'c1');
+    await fcall('tv30_client_block', 'c2');
+    // Unblock: c1 goes back with its record; c2, refused at the first
+    // request, has no record and stays blocked (C.4.2.2).
+    assert.equal(await fcall('tv30_client_unblock', 'c1'), 1);
+    assert.equal(await fcall('tv30_client_unblock', 'c2'), 0);
+    assert.equal(await fcall('tv30_client_unblock', 'c1'), 0, 'ja autorizado');
+    assert.deepEqual(await r('SMEMBERS', 'clients:authorized'), ['c1']);
+    assert.deepEqual(await r('SMEMBERS', 'clients:blocked'), ['c2']);
+    assert.deepEqual(await r('HGETALL', 'client:c1'), ['class', 'standAlone', 'refreshToken', 'r1']);
+    assert.deepEqual(await audit(), []);
+    // Remove: out of both sets, without record and name.
+    assert.equal(await fcall('tv30_client_remove', 'c1'), 1);
+    assert.equal(await fcall('tv30_client_remove', 'c2'), 1);
+    assert.deepEqual(await r('SMEMBERS', 'clients:authorized'), []);
+    assert.deepEqual(await r('SMEMBERS', 'clients:blocked'), []);
+    assert.equal(await r('EXISTS', 'client:c1'), 0);
+    assert.equal(await r('EXISTS', 'clients:display-name'), 0);
     assert.deepEqual(await audit(), []);
 });
 

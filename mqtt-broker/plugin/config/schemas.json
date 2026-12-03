@@ -1118,7 +1118,7 @@
   "aop/access-panel/client-blocked": {
     "type": "string",
     "minLength": 1,
-    "description": "The clientid of the client blocked by the viewer in the authorization history menu (C.4.2.2), NOT retained, published by the Access Panel after writing the block in Redis. tv3ws releases the resources of the client (C.4.4)."
+    "description": "The clientid of the client that lost its authorization in the authorization history menu (C.4.2.2), blocked or with its entry removed, NOT retained, published by the Access Panel after writing it in Redis. tv3ws releases the resources of the client (C.4.4) and forgets it."
   },
   "tlm/tuned": {
     "description": "Tuning: the service of the Bootstrap Application instance launched and the instant it became the current service (implementation document, 5.2). Retained; the empty message means no service tuned. Publisher: aop-shell (aop-application-lifecycle-manager).",
